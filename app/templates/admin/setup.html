@@ -1,0 +1,16 @@
+{% extends "public_base.html" %}
+{% block title %}Setup – MailMCP{% endblock %}
+{% block content %}
+<h1>Welcome to MailMCP</h1>
+<div class="card">
+<form method="post">
+  {% if error %}<div class="flash error">{{ error }}</div>{% endif %}
+  <p class="muted">Create the admin password for this instance.</p>
+  <div style="margin-bottom:12px"><label>Admin password</label><input type="password" name="password" required minlength="10" autofocus></div>
+  <div style="margin-bottom:12px"><label>Repeat password</label><input type="password" name="password2" required></div>
+  <div style="margin-bottom:16px"><label>Public base URL</label><input type="url" name="base_url" value="{{ base_url }}">
+    <div class="hint">The URL under which this instance is reachable from your phone – used for approval links. Can be changed later.</div></div>
+  <button class="btn btn-primary">Create & log in</button>
+</form>
+</div>
+{% endblock %}

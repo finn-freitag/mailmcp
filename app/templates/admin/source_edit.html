@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<p class="small"><a href="/admin/contacts">← Address book</a></p>
+<h1>{{ 'Add CardDAV address book' if is_new else s.name }}</h1>
+<form method="post" action="/admin/sources/{{ 'new' if is_new else s.id }}" class="card">
+  <div style="margin-bottom:12px"><label>Name</label><input type="text" name="name" value="{{ s.name or '' }}" placeholder="Nextcloud"></div>
+  <div style="margin-bottom:12px"><label>Server or address book URL *</label><input type="url" name="url" value="{{ s.url }}" required placeholder="https://cloud.example.com/remote.php/dav">
+    <div class="hint">Examples: Nextcloud <code>https://HOST/remote.php/dav</code> · iCloud <code>https://contacts.icloud.com</code> · Fastmail <code>https://carddav.fastmail.com</code> · mailbox.org <code>https://dav.mailbox.org/carddav</code> · Posteo <code>https://posteo.de:8843</code>. All address books of the account are discovered automatically; give a direct address book URL to sync only that one.</div></div>
+  <div class="grid2" style="margin-bottom:12px">
+    <div><label>Username</label><input type="text" name="username" value="{{ s.username or '' }}" autocomplete="off"></div>
+    <div><label>Password / app password</label><input type="password" name="password" autocomplete="new-password" placeholder="{{ '•••••• (unchanged)' if s.password_enc else '' }}"></div>
+  </div>
+  <div class="grid2" style="margin-bottom:12px">
+    <div><label>Sync interval (minutes)</label><input type="number" name="sync_interval_minutes" min="5" value="{{ s.sync_interval_minutes }}"></div>
+    <div><label class="check" style="margin-top:24px"><input type="checkbox" name="enabled" {{ 'checked' if s.enabled }}> Enabled</label></div>
+  </div>
+  <p class="hint">Sync is one-way (source → MailMCP). Only contacts with at least one email address are imported. Google Contacts: use vCard export/import (Google's CardDAV requires OAuth).</p>
+  <div class="row"><button class="btn btn-primary">Save & sync</button><a class="btn" href="/admin/contacts">Cancel</a></div>
+</form>
+{% if not is_new %}
+<form method="post" action="/admin/sources/{{ s.id }}/delete" onsubmit="return confirm('Remove this source and all contacts synced from it?')"><button class="btn btn-danger btn-sm">Remove source</button></form>
+{% endif %}
+{% endblock %}

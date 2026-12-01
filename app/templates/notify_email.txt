@@ -1,0 +1,18 @@
+{% if event == 'approval_requested' %}An AI agent{% if msg.api_key %} ({{ msg.api_key.name }}){% endif %} wants to send an email. Please review it.
+
+APPROVE & SEND: {{ approve_url }}
+DENY:           {{ deny_url }}
+Full preview:   {{ review_url }}
+{% else %}An AI agent{% if msg.api_key %} ({{ msg.api_key.name }}){% endif %} sent an email directly (status: {{ msg.status }}).
+View: {{ review_url }}
+{% endif %}
+------------------------------------------------------------
+From:    {{ msg.account.from_header }}
+{% if recipients.to_json %}To:      {{ recipients.to_json|join(', ') }}
+{% endif %}{% if recipients.cc_json %}Cc:      {{ recipients.cc_json|join(', ') }}
+{% endif %}{% if recipients.bcc_json %}Bcc:     {{ recipients.bcc_json|join(', ') }}
+{% endif %}Subject: {{ msg.subject }}
+{% if attachments %}Attachments: {% for a in attachments %}{{ a.filename }} ({{ a.size }} bytes){% if not loop.last %}, {% endif %}{% endfor %}
+{% endif %}------------------------------------------------------------
+
+{{ text_body }}

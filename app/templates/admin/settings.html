@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<form method="post" class="card">
+  <div style="margin-bottom:14px"><label>Public base URL</label><input type="url" name="base_url" value="{{ s.base_url }}" required>
+    <div class="hint">Used for review / approve / deny links in notifications. Must be reachable from your phone.</div></div>
+  <div style="margin-bottom:14px"><label>Review expiry (hours)</label><input type="number" step="0.5" min="0" name="review_expiry_hours" value="{{ s.review_expiry_hours }}">
+    <div class="hint">Pending mails expire after this time and can no longer be approved. 0 = never.</div></div>
+  <label>Approve / Deny links</label>
+  <label class="check"><input type="radio" name="link_mode" value="auto" {{ 'checked' if s.link_mode != 'click' }}> <span><b>One click</b> – opening the link in a browser approves/denies immediately.
+    <div class="hint">Uses a tiny script so mail security scanners that pre-fetch links don't trigger an approval.</div></span></label>
+  <label class="check"><input type="radio" name="link_mode" value="click" {{ 'checked' if s.link_mode == 'click' }}> <span><b>Confirm</b> – the link opens a page with a confirm button.</span></label>
+  <h2>Admin password</h2>
+  {% if env_password %}<p class="muted small">The password is set via <code>MAILMCP_ADMIN_PASSWORD</code>.</p>{% else %}
+  <div class="grid2" style="margin-bottom:14px">
+    <div><label>Current password</label><input type="password" name="current_password" autocomplete="current-password"></div>
+    <div><label>New password</label><input type="password" name="new_password" autocomplete="new-password" minlength="10"></div>
+  </div>{% endif %}
+  <button class="btn btn-primary">Save</button>
+</form>
+{% endblock %}

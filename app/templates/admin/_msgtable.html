@@ -1,0 +1,13 @@
+<table>
+<tr><th>Status</th><th>Subject</th><th>To</th><th>Account</th><th>Agent</th><th>Created</th></tr>
+{% for m in rows %}
+<tr class="click" onclick="location='/admin/messages/{{ m.id }}'">
+  <td>{{ m.status|status }}</td>
+  <td><a href="/admin/messages/{{ m.id }}">{{ m.subject or '(no subject)' }}</a>{% if m.visible_attachments %} <span class="muted">📎{{ m.visible_attachments|length }}</span>{% endif %}</td>
+  <td class="small">{% for r in m.to_json[:2] %}{{ r.name or r.email }}{% if not loop.last %}, {% endif %}{% endfor %}{% if m.all_recipients|length > 2 %} +{{ m.all_recipients|length - 2 }}{% endif %}</td>
+  <td class="small">{{ m.account.email }}</td>
+  <td class="small">{{ m.api_key.name if m.api_key else '–' }}</td>
+  <td class="small muted">{{ m.created_at|dt }}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No messages.</td></tr>{% endfor %}
+</table>

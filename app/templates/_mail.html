@@ -1,0 +1,49 @@
+{# expects: msg, base (url prefix for /body, /att, ...) #}
+<div class="row" style="margin-bottom:12px">
+  {{ msg.status|status }}
+  {% if msg.api_key %}<span class="muted small">requested by <b>{{ msg.api_key.name }}</b></span>{% endif %}
+  <span class="muted small">· {{ msg.created_at|dt }}</span>
+  {% if msg.status == 'pending' and msg.expires_at %}<span class="muted small">· expires {{ msg.expires_at|dt }}</span>{% endif %}
+</div>
+<dl class="kv">
+  <dt>From</dt><dd>{{ msg.account.from_header }}</dd>
+  {% if msg.to_json %}<dt>To</dt><dd>{% for r in msg.to_json %}{{ r|addr }}{% if r.ref %} <span class="badge" title="Chosen from address book">📇</span>{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+  {% if msg.cc_json %}<dt>Cc</dt><dd>{% for r in msg.cc_json %}{{ r|addr }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+  {% if msg.bcc_json %}<dt>Bcc</dt><dd>{% for r in msg.bcc_json %}{{ r|addr }}{% if not loop.last %}, {% endif %}{% endfor %}</dd>{% endif %}
+  {% if msg.reply_to %}<dt>Reply-To</dt><dd>{{ msg.reply_to }}</dd>{% endif %}
+  <dt>Subject</dt><dd><b>{{ msg.subject or '(no subject)' }}</b></dd>
+</dl>
+<div style="margin-top:16px">
+{% if msg.body_html %}
+  <div class="tabs"><button type="button" class="on" data-t="html">HTML</button><button type="button" data-t="text">Plain text</button></div>
+  <iframe class="mail-frame" data-p="html" src="{{ base }}/body" sandbox="allow-same-origin" referrerpolicy="no-referrer"
+          onload="try{this.style.height=Math.max(380,this.contentDocument.documentElement.scrollHeight+30)+'px'}catch(e){}"></iframe>
+  <pre class="mail-text" data-p="text" style="display:none">{{ text_of(msg) }}</pre>
+  <script>
+  document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+    document.querySelectorAll('[data-p]').forEach(p=>p.style.display=p.dataset.p===b.dataset.t?'':'none');});
+  </script>
+{% else %}
+  <pre class="mail-text">{{ msg.body_text or '' }}</pre>
+{% endif %}
+</div>
+{% set atts = msg.visible_attachments %}
+{% if atts %}
+<h3 style="margin-top:18px">📎 {{ atts|length }} attachment{{ 's' if atts|length != 1 }}</h3>
+<div class="atts">
+{% for a in atts %}
+  <div class="att">
+    {% if a.content_type.startswith('image/') and a.content_type != 'image/svg+xml' %}<a href="{{ base }}/att/{{ a.id }}" target="_blank" rel="noreferrer"><img src="{{ base }}/att/{{ a.id }}" alt=""></a>{% endif %}
+    <div class="fn">{{ a.filename }}</div>
+    <div class="muted small">{{ a.content_type }} · {{ a.size|size }}</div>
+    <div class="row small" style="margin-top:6px;gap:10px">
+      {% if a.content_type.startswith('image/') or a.content_type == 'application/pdf' %}<a href="{{ base }}/att/{{ a.id }}" target="_blank" rel="noreferrer">Open</a>{% endif %}
+      <a href="{{ base }}/att/{{ a.id }}?download=1">Download</a>
+    </div>
+  </div>
+{% endfor %}
+</div>
+{% endif %}
+{% if msg.decision_note %}<p class="muted small" style="margin-top:14px">Note: {{ msg.decision_note }}</p>{% endif %}
+{% if msg.error %}<div class="flash {{ 'error' if msg.status == 'failed' else 'warn' }}" style="margin-top:14px">{{ msg.error }}</div>{% endif %}

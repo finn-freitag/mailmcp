@@ -1,0 +1,10 @@
+{% extends "public_base.html" %}
+{% block title %}Review email – MailMCP{% endblock %}
+{% block content %}
+<h1>{{ 'Review email' if msg.status == 'pending' else 'Email' }}</h1>
+<div class="card">
+  {% include "_mail.html" %}
+  {% set action_base = base %}
+  {% include "_decide.html" %}
+</div>
+{% endblock %}

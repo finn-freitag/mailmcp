@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>API keys</h1>
+{% if new_key %}
+<div class="card" style="border-color:var(--primary)">
+  <h3>🔑 New API key "{{ new_key.name }}" – copy it now, it will not be shown again</h3>
+  <div class="keybox mono" id="k">{{ new_key.key }}</div>
+  <p><button class="btn btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('k').innerText);this.innerText='Copied'">Copy</button></p>
+  <details open><summary>Client configuration</summary>
+  <p class="small">MCP endpoint (Streamable HTTP): <code>{{ mcp_url }}</code>, auth header <code>Authorization: Bearer &lt;key&gt;</code></p>
+  <p class="small"><b>Claude Code:</b></p>
+  <pre class="code">claude mcp add --transport http mailmcp {{ mcp_url }} --header "Authorization: Bearer {{ new_key.key }}"</pre>
+  <p class="small"><b>JSON config</b> (Claude Desktop via mcp-remote, Cursor, VS Code, …):</p>
+  <pre class="code">{
+  "mcpServers": {
+    "mailmcp": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "{{ mcp_url }}", "--header", "Authorization: Bearer {{ new_key.key }}"]
+    }
+  }
+}</pre>
+  {% if allow_query %}<p class="small"><b>Clients without custom headers</b> (e.g. claude.ai custom connectors): use the URL<br><code>{{ mcp_url }}?api_key={{ new_key.key }}</code></p>{% endif %}
+  </details>
+</div>
+{% endif %}
+<div class="card">
+<table>
+<tr><th>Name</th><th>Key</th><th>Accounts</th><th>Permissions</th><th>Last used</th><th></th></tr>
+{% for k in rows %}
+<tr {% if k.revoked %}class="muted"{% endif %}>
+  <td><b>{{ k.name }}</b>{% if k.revoked %} <span class="badge badge-denied">revoked</span>{% endif %}</td>
+  <td class="mono">{{ k.key_prefix }}…</td>
+  <td class="small">{% if k.account_ids is none %}all{% else %}{% for a in accounts if a.id in k.account_ids %}{{ a.email }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none</span>{% endfor %}{% endif %}</td>
+  <td class="small">{{ 'always review · ' if k.force_review }}{{ 'contacts' if k.allow_contacts else 'no contacts' }} · {{ 'any address' if k.allow_raw_addresses else 'address book only' }}</td>
+  <td class="small muted">{{ k.last_used_at|dt or 'never' }}</td>
+  <td>{% if not k.revoked %}<details><summary class="small">Edit</summary>
+    <form method="post" action="/admin/keys/{{ k.id }}" style="margin-top:8px;min-width:420px">{% include "admin/_keyform.html" %}<button class="btn btn-sm btn-primary">Save</button></form>
+    <form method="post" action="/admin/keys/{{ k.id }}/revoke" onsubmit="return confirm('Revoke this key? Clients using it will stop working.')" style="margin-top:6px"><button class="btn btn-sm btn-danger">Revoke</button></form>
+  </details>{% endif %}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No API keys yet.</td></tr>{% endfor %}
+</table>
+</div>
+<h2>Create API key</h2>
+<form method="post" action="/admin/keys/new" class="card">
+  {% with k=none %}{% include "admin/_keyform.html" %}{% endwith %}
+  <button class="btn btn-primary" style="margin-top:10px">Create key</button>
+</form>
+{% endblock %}

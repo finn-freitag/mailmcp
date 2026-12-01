@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Address book</h1><span class="spacer"></span>
+  <a class="btn" href="/admin/contacts/export.vcf">Export vCard</a>
+  <a class="btn btn-primary" href="/admin/contacts/new">+ Add contact</a></div>
+<p class="muted small" style="margin-top:-8px">AI agents can search these contacts by name/company and address them – they never see the email addresses.</p>
+<div class="card">
+  <form method="get" class="row"><input type="text" name="q" value="{{ q }}" placeholder="Search…" style="flex:1"><button class="btn">Search</button>{% if q %}<a href="/admin/contacts">Clear</a>{% endif %}</form>
+</div>
+<div class="card">
+<table>
+<tr><th>Name</th><th>Organization</th><th>Emails</th><th>Source</th></tr>
+{% for c in rows %}
+<tr class="click" onclick="location='/admin/contacts/{{ c.id }}'">
+  <td><a href="/admin/contacts/{{ c.id }}">{{ c.name }}</a></td>
+  <td class="small">{{ c.organization or '' }}</td>
+  <td class="small">{% for e in c.emails %}{{ e.email }}{% if e.label %} <span class="muted">({{ e.label }})</span>{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+  <td class="small muted">{{ c.source.name if c.source else 'local' }}</td>
+</tr>
+{% else %}<tr><td colspan="4" class="empty">No contacts{{ ' found' if q }}.</td></tr>{% endfor %}
+</table>
+</div>
+
+<h2>Sync & import</h2>
+<div class="grid2">
+<div class="card">
+  <div class="row"><h3>CardDAV address books</h3><span class="spacer"></span><a class="btn btn-sm btn-primary" href="/admin/sources/new">+ Add</a></div>
+  <p class="muted small">Nextcloud, iCloud, Fastmail, mailbox.org, Posteo, Radicale, Baïkal, Synology, SOGo, … – synced automatically (read-only).</p>
+  {% for s in sources %}
+  <div style="border-top:1px solid var(--border);padding:10px 0">
+    <div class="row"><b><a href="/admin/sources/{{ s.id }}">{{ s.name }}</a></b>{% if not s.enabled %}<span class="badge">disabled</span>{% endif %}<span class="spacer"></span>
+      <form method="post" action="/admin/sources/{{ s.id }}/sync" class="inline"><button class="btn btn-sm">Sync now</button></form></div>
+    <div class="small muted">{{ s.last_status or 'never synced' }}{% if s.last_sync_at %} · {{ s.last_sync_at|dt }}{% endif %}</div>
+  </div>
+  {% else %}<p class="small muted">No sources configured.</p>{% endfor %}
+</div>
+<div class="card">
+  <h3>Import vCard file (.vcf)</h3>
+  <p class="muted small">Export from Google Contacts, Outlook, Apple Contacts, Thunderbird, … and upload here. Re-importing updates contacts with the same UID.</p>
+  <form method="post" action="/admin/contacts/import" enctype="multipart/form-data" class="row">
+    <input type="file" name="file" accept=".vcf,text/vcard" required><button class="btn">Import</button>
+  </form>
+</div>
+</div>
+{% endblock %}

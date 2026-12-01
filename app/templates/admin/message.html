@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="small"><a href="/admin/messages">← Messages</a></p>
+<div class="card">
+  {% include "_mail.html" %}
+  {% set action_base = base %}
+  {% include "_decide.html" %}
+</div>
+<div class="card">
+  <h3>Details</h3>
+  <dl class="kv small">
+    <dt>ID</dt><dd class="mono">{{ msg.id }}</dd>
+    <dt>Review page</dt><dd><a href="{{ links.review_url }}" target="_blank">{{ links.review_url }}</a></dd>
+    {% if msg.decided_via %}<dt>Decided</dt><dd>{{ msg.decided_at|dt }} via {{ msg.decided_via }}</dd>{% endif %}
+    {% if msg.sent_at %}<dt>Sent</dt><dd>{{ msg.sent_at|dt }}</dd>{% endif %}
+    {% if msg.message_id_header %}<dt>Message-ID</dt><dd class="mono">{{ msg.message_id_header }}</dd>{% endif %}
+    {% if msg.notify_log %}<dt>Notified</dt><dd style="white-space:pre-line">{{ msg.notify_log }}</dd>{% endif %}
+  </dl>
+  <div class="row" style="margin-top:12px">
+    {% if msg.status == 'pending' %}<form method="post" action="{{ base }}/renotify" class="inline"><button class="btn btn-sm">Resend notification</button></form>{% endif %}
+    <form method="post" action="{{ base }}/delete" class="inline" onsubmit="return confirm('Delete this message from the history?')"><button class="btn btn-sm btn-danger">Delete</button></form>
+  </div>
+</div>
+{% endblock %}

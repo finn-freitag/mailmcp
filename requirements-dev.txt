@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+aiosmtpd>=1.4
+radicale>=3.2

@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<p class="small"><a href="/admin/notifications">← Notifications</a></p>
+<h1>{{ ('New ' ~ ch.kind ~ ' channel') if is_new else ch.name }}</h1>
+<form method="post" action="/admin/notifications/{{ 'new' if is_new else ch.id }}" class="card">
+<input type="hidden" name="kind" value="{{ ch.kind }}">
+<div style="margin-bottom:12px"><label>Name</label><input type="text" name="name" value="{{ ch.name }}"></div>
+
+{% if ch.kind == 'ntfy' %}
+<fieldset><legend>ntfy</legend>
+  <div style="margin-bottom:12px"><label>Server</label><input type="url" name="server" value="{{ cfg.server or 'https://ntfy.sh' }}"><div class="hint">Public <code>https://ntfy.sh</code> or your own ntfy server.</div></div>
+  <div style="margin-bottom:12px"><label>Topic *</label><input type="text" name="topic" value="{{ cfg.topic or '' }}" required>
+    <div class="hint">A random topic was generated – anyone who knows it can read the notifications, so keep it secret (or use an access token on your own server).
+    Subscribe in the ntfy app: <b>{{ (cfg.server or 'https://ntfy.sh') }}/{{ cfg.topic }}</b></div></div>
+  <div class="grid2" style="margin-bottom:12px">
+    <div><label>Access token (optional)</label><input type="password" name="token" autocomplete="new-password" placeholder="{{ '•••••• (unchanged)' if cfg.token_enc else 'tk_…' }}">
+      {% if cfg.token_enc %}<label class="check"><input type="checkbox" name="clear_token"> remove token</label>{% endif %}</div>
+    <div><label>Priority</label><select name="priority">{% for p, l in [(5,'5 – max'),(4,'4 – high'),(3,'3 – default'),(2,'2 – low'),(1,'1 – min')] %}<option value="{{ p }}" {{ 'selected' if (cfg.priority or 4) == p }}>{{ l }}</option>{% endfor %}</select></div>
+  </div>
+  <label>Approve / Deny buttons</label>
+  <label class="check"><input type="radio" name="button_mode" value="view" {{ 'checked' if cfg.button_mode != 'http' }}> <span>Open link in browser <div class="hint">Tapping a button opens the approve/deny link and shows the result page.</div></span></label>
+  <label class="check"><input type="radio" name="button_mode" value="http" {{ 'checked' if cfg.button_mode == 'http' }}> <span>Background request <div class="hint">One tap approves/denies directly from the notification without opening a browser (ntfy sends a POST to the link).</div></span></label>
+</fieldset>
+{% elif ch.kind == 'email' %}
+<fieldset><legend>Email</legend>
+  <div style="margin-bottom:12px"><label>Send notifications via account</label><select name="account_id">
+    {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if cfg.account_id == a.id }}>{{ a.name }} ({{ a.email }})</option>{% else %}<option value="">– add a mail account first –</option>{% endfor %}</select></div>
+  <div style="margin-bottom:12px"><label>Notification recipient(s)</label><input type="text" name="to" value="{{ cfg.to or '' }}" placeholder="you@example.com"><div class="hint">Comma separated. The email contains the full draft, Approve/Deny buttons and a link to the review page.</div></div>
+</fieldset>
+{% elif ch.kind == 'webhook' %}
+<fieldset><legend>Webhook</legend>
+  <div class="grid2" style="margin-bottom:12px">
+    <div style="grid-column:span 2"><label>URL *</label><input type="url" name="url" value="{{ cfg.url or '' }}" required></div>
+    <div><label>Method</label><select name="method">{% for m in ['POST','PUT'] %}<option {{ 'selected' if cfg.method == m }}>{{ m }}</option>{% endfor %}</select></div>
+    <div><label>HMAC secret (optional)</label><input type="password" name="secret" autocomplete="new-password" placeholder="{{ '•••••• (unchanged)' if cfg.secret_enc else '' }}">
+      {% if cfg.secret_enc %}<label class="check"><input type="checkbox" name="clear_secret"> remove secret</label>{% endif %}
+      <div class="hint">Body is signed in <code>X-MailMCP-Signature: sha256=…</code></div></div>
+  </div>
+  <div style="margin-bottom:12px"><label>Extra headers</label><textarea name="headers" class="mono" placeholder="Authorization: Bearer xyz">{{ cfg.headers or '' }}</textarea><div class="hint">One <code>Name: value</code> per line.</div></div>
+  <details><summary class="small">Payload (JSON)</summary><pre class="code">{
+  "event": "approval_requested",   // or "sent_directly"
+  "id": "…", "status": "pending",
+  "account": {"id": 1, "name": "Work", "email": "me@example.com"},
+  "agent": "Claude", "from": "Me &lt;me@example.com&gt;",
+  "to": ["Jane &lt;jane@example.com&gt;"], "cc": [], "bcc": [],
+  "subject": "…", "preview": "first 500 chars…", "format": "html",
+  "attachments": [{"filename": "a.pdf", "content_type": "application/pdf", "size": 1234}],
+  "attachment_count": 1,
+  "review_url": "…/r/…", "approve_url": "…/a/…", "deny_url": "…/d/…",
+  "created_at": "…", "expires_at": "…"
+}</pre><p class="hint">approve_url / deny_url act on GET (in a browser) or directly on POST.</p></details>
+</fieldset>
+{% endif %}
+
+<fieldset><legend>Options</legend>
+  <label>Responsible for accounts</label>
+  {% for a in accounts %}<label class="check"><input type="checkbox" name="account_ids" value="{{ a.id }}" {{ 'checked' if ch.account_ids and a.id in ch.account_ids }}> {{ a.name }} ({{ a.email }})</label>{% endfor %}
+  <div class="hint">None checked = all accounts.</div>
+  <label class="check" style="margin-top:10px"><input type="checkbox" name="notify_direct_sends" {{ 'checked' if ch.notify_direct_sends }}> <span>Also notify when an agent sends a mail directly (accounts without review)</span></label>
+  <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if ch.enabled }}> Enabled</label>
+</fieldset>
+<div class="row"><button class="btn btn-primary">Save</button><a class="btn" href="/admin/notifications">Cancel</a></div>
+</form>
+{% if not is_new %}
+<div class="row">
+<form method="post" action="/admin/notifications/{{ ch.id }}/test"><button class="btn btn-sm">Send test notification</button></form>
+<form method="post" action="/admin/notifications/{{ ch.id }}/delete" onsubmit="return confirm('Delete this channel?')"><button class="btn btn-danger btn-sm">Delete</button></form>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Mail accounts</h1><span class="spacer"></span><a class="btn btn-primary" href="/admin/accounts/new">+ Add account</a></div>
+<div class="card">
+<table>
+<tr><th>Name</th><th>Address</th><th>SMTP</th><th>Review</th><th>Sent copy</th><th></th></tr>
+{% for a in rows %}
+<tr class="click" onclick="location='/admin/accounts/{{ a.id }}'">
+  <td><a href="/admin/accounts/{{ a.id }}">{{ a.name }}</a> {% if not a.enabled %}<span class="badge">disabled</span>{% endif %}</td>
+  <td>{{ a.from_header }}</td>
+  <td class="small mono">{{ a.smtp_host }}:{{ a.smtp_port }} ({{ a.smtp_security }})</td>
+  <td>{% if a.require_review %}<span class="badge badge-pending">required</span>{% else %}<span class="badge badge-failed">direct send</span>{% endif %}</td>
+  <td class="small">{{ ('IMAP → ' ~ a.imap_sent_folder) if a.imap_enabled else '–' }}</td>
+  <td class="small muted">#{{ a.id }}</td>
+</tr>
+{% else %}<tr><td colspan="6" class="empty">No accounts yet. <a href="/admin/accounts/new">Add your first one.</a></td></tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

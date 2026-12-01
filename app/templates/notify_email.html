@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
+<body style="margin:0;padding:0;background:#f5f6f8;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1d2330">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f5f6f8"><tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border:1px solid #e2e5eb;border-radius:10px">
+<tr><td style="padding:20px 24px 8px">
+  <div style="font-size:13px;color:#6b7385">MailMCP</div>
+  <div style="font-size:20px;font-weight:700;margin-top:4px">
+  {% if event == 'approval_requested' %}✉️ An AI agent{% if msg.api_key %} ({{ msg.api_key.name }}){% endif %} wants to send an email
+  {% else %}An AI agent{% if msg.api_key %} ({{ msg.api_key.name }}){% endif %} sent an email ({{ msg.status }}){% endif %}</div>
+</td></tr>
+{% if event == 'approval_requested' %}
+<tr><td style="padding:12px 24px">
+  <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+    <td style="border-radius:8px;background:#2b8a3e"><a href="{{ approve_url }}" style="display:inline-block;padding:12px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none">✓ Approve &amp; send</a></td>
+    <td width="12"></td>
+    <td style="border-radius:8px;background:#c92a2a"><a href="{{ deny_url }}" style="display:inline-block;padding:12px 26px;color:#ffffff;font-weight:700;font-size:16px;text-decoration:none">✕ Deny</a></td>
+  </tr></table>
+  <div style="margin-top:10px;font-size:13px"><a href="{{ review_url }}" style="color:#3b5bdb">Open full preview with attachments →</a></div>
+</td></tr>
+{% else %}
+<tr><td style="padding:8px 24px;font-size:13px"><a href="{{ review_url }}" style="color:#3b5bdb">View email →</a></td></tr>
+{% endif %}
+<tr><td style="padding:12px 24px">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-top:1px solid #e2e5eb;border-bottom:1px solid #e2e5eb">
+    <tr><td style="padding:8px 0;color:#6b7385;width:70px;vertical-align:top">From</td><td style="padding:8px 0">{{ msg.account.from_header }}</td></tr>
+    {% if recipients.to_json %}<tr><td style="padding:4px 0;color:#6b7385;vertical-align:top">To</td><td style="padding:4px 0">{{ recipients.to_json|join(', ') }}</td></tr>{% endif %}
+    {% if recipients.cc_json %}<tr><td style="padding:4px 0;color:#6b7385;vertical-align:top">Cc</td><td style="padding:4px 0">{{ recipients.cc_json|join(', ') }}</td></tr>{% endif %}
+    {% if recipients.bcc_json %}<tr><td style="padding:4px 0;color:#6b7385;vertical-align:top">Bcc</td><td style="padding:4px 0">{{ recipients.bcc_json|join(', ') }}</td></tr>{% endif %}
+    <tr><td style="padding:4px 0 8px;color:#6b7385;vertical-align:top">Subject</td><td style="padding:4px 0 8px;font-weight:700">{{ msg.subject or '(no subject)' }}</td></tr>
+    {% if attachments %}<tr><td style="padding:0 0 8px;color:#6b7385;vertical-align:top">📎</td><td style="padding:0 0 8px">{% for a in attachments %}{{ a.filename }} <span style="color:#6b7385">({{ (a.size / 1024)|round(1) }} KB)</span>{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>{% endif %}
+  </table>
+</td></tr>
+<tr><td style="padding:4px 24px 24px">
+  <div style="border:1px solid #e2e5eb;border-radius:8px;padding:16px;font-size:14px;line-height:1.55;background:#ffffff;color:#1d2330">
+  {% if html_body %}{{ html_body|safe }}{% else %}<div style="white-space:pre-wrap">{{ text_body }}</div>{% endif %}
+  </div>
+</td></tr>
+</table>
+<div style="font-size:12px;color:#6b7385;margin-top:12px">Sent by your MailMCP instance.</div>
+</td></tr></table>
+</body></html>

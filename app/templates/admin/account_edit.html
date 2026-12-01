@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block mainclass %}narrow{% endblock %}
+{% block content %}
+<p class="small"><a href="/admin/accounts">← Accounts</a></p>
+<h1>{{ 'New account' if is_new else acc.name }}</h1>
+<form method="post" action="/admin/accounts/{{ 'new' if is_new else acc.id }}" class="card">
+<fieldset><legend>Sender</legend>
+  <div class="grid2">
+    <div><label>Email address *</label><input type="email" name="email" value="{{ acc.email or '' }}" required></div>
+    <div><label>Display name</label><input type="text" name="display_name" value="{{ acc.display_name or '' }}" placeholder="Jane Doe"></div>
+    <div><label>Internal name</label><input type="text" name="name" value="{{ acc.name or '' }}" placeholder="Work"><div class="hint">Shown to AI agents; agents can select the account by this name.</div></div>
+  </div>
+</fieldset>
+<fieldset><legend>SMTP server</legend>
+  <div class="grid2">
+    <div><label>Host *</label><input type="text" name="smtp_host" value="{{ acc.smtp_host or '' }}" placeholder="smtp.example.com" required></div>
+    <div class="grid2">
+      <div><label>Port</label><input type="number" name="smtp_port" id="port" value="{{ acc.smtp_port }}"></div>
+      <div><label>Security</label><select name="smtp_security" onchange="document.getElementById('port').value={ssl:465,starttls:587,none:25}[this.value]">
+        {% for v, l in [('starttls','STARTTLS'),('ssl','SSL/TLS'),('none','None')] %}<option value="{{ v }}" {{ 'selected' if acc.smtp_security == v }}>{{ l }}</option>{% endfor %}
+      </select></div>
+    </div>
+    <div><label>Username</label><input type="text" name="smtp_username" value="{{ acc.smtp_username or '' }}" autocomplete="off"></div>
+    <div><label>Password</label><input type="password" name="smtp_password" autocomplete="new-password" placeholder="{{ '•••••• (unchanged)' if acc.smtp_password_enc else '' }}"><div class="hint">Stored encrypted. Use an app password where possible.</div></div>
+  </div>
+</fieldset>
+<fieldset><legend>Behaviour</legend>
+  <label class="check"><input type="checkbox" name="require_review" {{ 'checked' if acc.require_review }}> <span><b>Require review</b> – AI mails must be approved by you before they are sent.<div class="hint">If unchecked, AI agents send directly from this account (unless their API key forces review).</div></span></label>
+  <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if acc.enabled }}> <span>Enabled</span></label>
+</fieldset>
+<fieldset><legend>Save copy to "Sent" folder (optional, IMAP)</legend>
+  <label class="check"><input type="checkbox" name="imap_enabled" {{ 'checked' if acc.imap_enabled }}> <span>Store sent mails in the mailbox via IMAP</span></label>
+  <div class="grid2">
+    <div><label>IMAP host</label><input type="text" name="imap_host" value="{{ acc.imap_host or '' }}" placeholder="defaults to SMTP host"></div>
+    <div><label>Port (SSL)</label><input type="number" name="imap_port" value="{{ acc.imap_port }}"></div>
+    <div><label>Username</label><input type="text" name="imap_username" value="{{ acc.imap_username or '' }}" placeholder="defaults to SMTP username"></div>
+    <div><label>Password</label><input type="password" name="imap_password" autocomplete="new-password" placeholder="{{ '•••••• (unchanged)' if acc.imap_password_enc else 'defaults to SMTP password' }}"></div>
+    <div><label>Sent folder</label><input type="text" name="imap_sent_folder" value="{{ acc.imap_sent_folder }}"><div class="hint">e.g. Sent, INBOX.Sent, "Sent Items", [Gmail]/Sent Mail (Gmail stores sent mail automatically – leave IMAP off)</div></div>
+  </div>
+</fieldset>
+<div class="row"><button class="btn btn-primary">Save</button><a class="btn" href="/admin/accounts">Cancel</a></div>
+</form>
+{% if not is_new %}
+<div class="card">
+  <h3>Test</h3>
+  <form method="post" action="/admin/accounts/{{ acc.id }}/test" class="row">
+    <input type="email" name="to" placeholder="Send test mail to… (empty = login test only)" style="flex:1;min-width:220px">
+    <button class="btn">Run test</button>
+  </form>
+</div>
+<form method="post" action="/admin/accounts/{{ acc.id }}/delete" onsubmit="return confirm('Delete this account?')"><button class="btn btn-danger btn-sm">Delete account</button></form>
+{% endif %}
+{% endblock %}

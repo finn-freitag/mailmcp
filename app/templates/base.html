@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}MailMCP{% endblock %}</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>✉️</text></svg>">
+</head>
+<body>
+{% block header %}
+<header class="top"><div class="in">
+  <a class="brand" href="/admin">Mail<span>MCP</span></a>
+  <nav>
+    <a href="/admin" class="{{ 'active' if nav == 'dashboard' }}">Dashboard{% if pending_count %}<span class="count">{{ pending_count }}</span>{% endif %}</a>
+    <a href="/admin/messages" class="{{ 'active' if nav in ('messages','message') }}">Messages</a>
+    <a href="/admin/accounts" class="{{ 'active' if nav in ('accounts','account_edit') }}">Accounts</a>
+    <a href="/admin/contacts" class="{{ 'active' if nav in ('contacts','contact_edit','source_edit') }}">Address book</a>
+    <a href="/admin/notifications" class="{{ 'active' if nav in ('notifications','channel_edit') }}">Notifications</a>
+    <a href="/admin/keys" class="{{ 'active' if nav == 'keys' }}">API keys</a>
+    <a href="/admin/settings" class="{{ 'active' if nav == 'settings' }}">Settings</a>
+  </nav>
+  <form method="post" action="/logout" class="inline"><button class="btn btn-sm">Log out</button></form>
+</div></header>
+{% endblock %}
+<main class="{% block mainclass %}{% endblock %}">
+{% for kind, text in flashes or [] %}<div class="flash {{ kind }}">{{ text }}</div>{% endfor %}
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

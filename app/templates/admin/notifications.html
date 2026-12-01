@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Notifications</h1><span class="spacer"></span>
+  <a class="btn btn-primary" href="/admin/notifications/new?kind=ntfy">+ ntfy</a>
+  <a class="btn" href="/admin/notifications/new?kind=email">+ Email</a>
+  <a class="btn" href="/admin/notifications/new?kind=webhook">+ Webhook</a></div>
+<p class="muted small" style="margin-top:-8px">When an AI agent wants to send a mail that needs review, all enabled channels are notified.</p>
+<div class="card">
+<table>
+<tr><th>Name</th><th>Type</th><th>Target</th><th>Accounts</th><th></th></tr>
+{% for c in rows %}
+<tr>
+  <td><a href="/admin/notifications/{{ c.id }}">{{ c.name }}</a> {% if not c.enabled %}<span class="badge">disabled</span>{% endif %}</td>
+  <td>{{ c.kind }}</td>
+  <td class="small mono">{% if c.kind == 'ntfy' %}{{ c.config.server }}/{{ c.config.topic }}{% elif c.kind == 'email' %}{{ c.config.to }}{% else %}{{ c.config.method }} {{ c.config.url }}{% endif %}</td>
+  <td class="small">{% if c.account_ids %}{% for i in c.account_ids %}{{ accounts[i].email if i in accounts else '#' ~ i }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}all{% endif %}</td>
+  <td><form method="post" action="/admin/notifications/{{ c.id }}/test" class="inline"><button class="btn btn-sm">Test</button></form></td>
+</tr>
+{% else %}<tr><td colspan="5" class="empty">No channels yet – <a href="/admin/notifications/new?kind=ntfy">add ntfy</a> to get push notifications on your phone.</td></tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

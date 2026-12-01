@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Dashboard</h1>
+{% if not stats.accounts or not stats.channels or not stats.api_keys %}
+<div class="card"><h3>Getting started</h3>
+<ol style="margin:0;padding-left:20px">
+  <li>{% if stats.accounts %}✅{% endif %} <a href="/admin/accounts/new">Add a mail account</a> (SMTP)</li>
+  <li>{% if stats.channels %}✅{% endif %} <a href="/admin/notifications/new?kind=ntfy">Set up ntfy notifications</a> (or email / webhook)</li>
+  <li>{% if stats.contacts %}✅{% endif %} <a href="/admin/contacts">Fill the address book</a> (optional, CardDAV sync or vCard import)</li>
+  <li>{% if stats.api_keys %}✅{% endif %} <a href="/admin/keys">Create an API key</a> and connect your AI client to <code>{{ mcp_url }}</code></li>
+</ol></div>
+{% endif %}
+<div class="grid4" style="margin-bottom:18px">
+  <div class="card"><div class="stat">{{ pending_count }}</div><div class="stat-l">Awaiting review</div></div>
+  <div class="card"><div class="stat">{{ stats.accounts }}</div><div class="stat-l">Mail accounts</div></div>
+  <div class="card"><div class="stat">{{ stats.contacts }}</div><div class="stat-l">Contacts</div></div>
+  <div class="card"><div class="stat">{{ stats.api_keys }}</div><div class="stat-l">Active API keys</div></div>
+</div>
+<h2>Awaiting review</h2>
+<div class="card">{% with rows=pending %}{% include "admin/_msgtable.html" %}{% endwith %}</div>
+<h2>Recent</h2>
+<div class="card">{% with rows=recent %}{% include "admin/_msgtable.html" %}{% endwith %}
+<p class="small" style="margin:10px 0 0"><a href="/admin/messages">All messages →</a></p></div>
+{% endblock %}

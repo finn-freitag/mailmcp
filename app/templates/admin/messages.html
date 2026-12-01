@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Messages</h1><span class="spacer"></span>
+<form class="row" method="get"><select name="status" onchange="this.form.submit()" style="width:auto">
+  <option value="">All</option>
+  {% for s in ['pending','sent','denied','failed','expired','cancelled'] %}<option value="{{ s }}" {{ 'selected' if s == status }}>{{ s|capitalize }}</option>{% endfor %}
+</select></form></div>
+<div class="card">{% include "admin/_msgtable.html" %}</div>
+<div class="row">{% if page > 1 %}<a class="btn btn-sm" href="?status={{ status }}&page={{ page - 1 }}">← Newer</a>{% endif %}
+<span class="spacer"></span>{% if more %}<a class="btn btn-sm" href="?status={{ status }}&page={{ page + 1 }}">Older →</a>{% endif %}</div>
+{% endblock %}

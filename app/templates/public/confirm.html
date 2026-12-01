@@ -1,0 +1,17 @@
+{% extends "public_base.html" %}
+{% block title %}{{ action|capitalize }} email – MailMCP{% endblock %}
+{% block content %}
+<div class="card center">
+  <div class="result-icon">{{ '✉️' if action == 'approve' else '🗑️' }}</div>
+  <h1>{{ 'Approve and send' if action == 'approve' else 'Deny' }} this email?</h1>
+  <p><b>{{ msg.subject or '(no subject)' }}</b><br>
+  <span class="muted">to {% for r in msg.all_recipients %}{{ r|addr }}{% if not loop.last %}, {% endif %}{% endfor %}</span></p>
+  <form method="post" action="{{ post_url }}" id="f">
+    <button class="btn btn-big {{ 'btn-ok' if action == 'approve' else 'btn-deny' }}">{{ '✓ Approve & send' if action == 'approve' else '✕ Deny' }}</button>
+  </form>
+  {% if auto %}<p class="muted small" id="auto">Processing…</p>
+  <script>document.getElementById('f').style.display='none';setTimeout(function(){document.getElementById('f').submit()},150);</script>
+  <noscript><style>#auto{display:none}</style></noscript>{% endif %}
+  <p class="small"><a href="{{ review_url }}">View full email</a></p>
+</div>
+{% endblock %}

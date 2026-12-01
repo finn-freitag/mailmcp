@@ -1,0 +1,11 @@
+{% extends "public_base.html" %}
+{% block title %}{{ title }} – MailMCP{% endblock %}
+{% block content %}
+<div class="card center">
+  <div class="result-icon">{{ {'success':'✅','denied':'🚫','error':'⚠️'}.get(kind, 'ℹ️') }}</div>
+  <h1>{{ title }}</h1>
+  <p>{{ text }}</p>
+  {% if msg %}<p class="muted small">{{ msg.subject or '(no subject)' }} · {{ msg.status|status }}</p>
+  <p class="small"><a href="/r/{{ msg.review_token }}">View email</a></p>{% endif %}
+</div>
+{% endblock %}

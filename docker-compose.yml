@@ -1,0 +1,12 @@
+services:
+  mailmcp:
+    image: ghcr.io/finn-freitag/mailmcp:latest
+    # build: .            # alternatively build locally
+    container_name: mailmcp
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    env_file:
+      - .env
