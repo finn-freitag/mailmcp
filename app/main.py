@@ -80,18 +80,32 @@ app.include_router(admin.router)
 
 @app.middleware("http")
 async def csrf_origin_check(request: Request, call_next):
-    """Admin forms: reject cross-site POSTs (in addition to SameSite=Lax cookies)."""
+    """Admin forms: reject cross-site POSTs (in addition to SameSite=Lax cookies).
+
+    Primary signal is the browser-set Sec-Fetch-Site header, which reverse proxies don't alter.
+    Only for old browsers without it we fall back to comparing Origin with the known hosts.
+    """
     if request.method == "POST" and (request.url.path.startswith("/admin") or request.url.path in ("/logout", "/setup")):
-        origin = request.headers.get("origin") or request.headers.get("referer")
-        if origin:
-            host = urlparse(origin).netloc
-            allowed = {request.headers.get("host"), request.headers.get("x-forwarded-host"),
-                       urlparse(config.BASE_URL).netloc}
-            with session_scope() as db:
+        site = request.headers.get("sec-fetch-site")
+        if site is not None:
+            blocked = site not in ("same-origin", "none")
+        else:
+            origin = request.headers.get("origin") or request.headers.get("referer")
+            blocked = False
+            if origin and origin != "null":
                 from .db import base_url
-                allowed.add(urlparse(base_url(db)).netloc)
-            if host not in allowed:
-                return JSONResponse({"error": "Cross-site request blocked"}, status_code=403)
+
+                with session_scope() as db:
+                    allowed = {request.headers.get("host"), request.headers.get("x-forwarded-host"),
+                               urlparse(config.BASE_URL).netloc, urlparse(base_url(db)).netloc}
+                blocked = urlparse(origin).netloc not in allowed
+        if blocked:
+            log.warning("Blocked cross-site POST to %s (Sec-Fetch-Site=%s, Origin=%s)", request.url.path,
+                        site, request.headers.get("origin"))
+            return HTMLResponse(
+                "<h1>Request blocked</h1><p>This form was submitted from another site, so MailMCP refused it "
+                "(CSRF protection). Open the admin UI directly and try again.</p><p><a href='/admin'>Back</a></p>",
+                status_code=403)
     return await call_next(request)
 
 

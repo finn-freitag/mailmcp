@@ -137,6 +137,11 @@ def test_full_flow(env):
 
     # cross-site POST is blocked
     assert c.post("/admin/settings", data={}, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert c.post("/admin/settings", data={}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
+    # behind a reverse proxy the Host header may differ from the public origin - must still work
+    r = c.post("/admin/settings", data={"base_url": base, "review_expiry_hours": "72"},
+               headers={"Origin": "https://mailmcp.public.example", "Sec-Fetch-Site": "same-origin"})
+    assert r.status_code == 303
 
     # account (review on), second account (review off)
     r = c.post("/admin/accounts/new", data={
