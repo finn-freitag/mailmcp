@@ -100,6 +100,8 @@ class Contact(Base):
     name: Mapped[str] = mapped_column(String(300))
     organization: Mapped[str | None] = mapped_column(String(300), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # preferred language for mails to this person (e.g. "German"); local field, kept across syncs
+    language: Mapped[str | None] = mapped_column(String(100), nullable=True)
     source_id: Mapped[int | None] = mapped_column(ForeignKey("address_sources.id"), nullable=True)
     remote_href: Mapped[str | None] = mapped_column(Text, nullable=True)
     remote_etag: Mapped[str | None] = mapped_column(Text, nullable=True)

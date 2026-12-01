@@ -59,6 +59,32 @@ def search(db: Session, query: str, limit: int = 10) -> list[Contact]:
     return [c for _, c in scored[:limit]]
 
 
+LANGUAGES = {
+    "de": "German", "en": "English", "fr": "French", "es": "Spanish", "it": "Italian", "nl": "Dutch",
+    "pt": "Portuguese", "pl": "Polish", "da": "Danish", "sv": "Swedish", "no": "Norwegian", "nb": "Norwegian",
+    "fi": "Finnish", "cs": "Czech", "tr": "Turkish", "ru": "Russian", "uk": "Ukrainian", "el": "Greek",
+    "hu": "Hungarian", "ro": "Romanian", "ja": "Japanese", "zh": "Chinese", "ko": "Korean", "ar": "Arabic",
+}
+
+
+def language_name(value: str | None) -> str | None:
+    """'de', 'de-AT', 'German' -> 'German' (unknown values are kept as given)."""
+    if not value or not value.strip():
+        return None
+    v = value.strip()
+    code = v.split("-")[0].split("_")[0].lower()
+    return LANGUAGES.get(code, v)
+
+
+def language_code(name: str | None) -> str | None:
+    if not name:
+        return None
+    for code, n in LANGUAGES.items():
+        if n.lower() == name.lower():
+            return code
+    return name if re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]+)*", name) else None
+
+
 def contact_for_ai(c: Contact) -> dict[str, Any]:
     """Representation for AI agents: never contains mail addresses."""
     prim = c.primary_email
@@ -68,6 +94,7 @@ def contact_for_ai(c: Contact) -> dict[str, Any]:
         "name": c.name,
         "organization": c.organization or None,
         "notes": c.notes or None,
+        "language": c.language or None,
         "emails": [
             {"recipient": f"email:{e.id}", "label": e.label or None, "primary": prim is not None and e.id == prim.id}
             for e in c.emails
@@ -156,6 +183,7 @@ class ParsedCard:
     organization: str | None
     notes: str | None
     emails: list[tuple[str, str | None, bool]] = field(default_factory=list)  # (email, label, preferred)
+    language: str | None = None
 
 
 def _types(prop) -> list[str]:
@@ -200,6 +228,7 @@ def parse_vcard_obj(vc) -> ParsedCard | None:
         org = " / ".join(x for x in v if x) if isinstance(v, list) else str(v)
     notes = str(c["note"][0].value) if "note" in c else None
     uid = str(c["uid"][0].value) if "uid" in c else None
+    language = language_name(str(c["lang"][0].value)) if "lang" in c else None
     emails: list[tuple[str, str | None, bool]] = []
     for e in c.get("email", []):
         addr = str(e.value).strip().removeprefix("mailto:")
@@ -213,7 +242,8 @@ def parse_vcard_obj(vc) -> ParsedCard | None:
         return None
     if not name:
         name = org or emails[0][0].split("@")[0]
-    return ParsedCard(uid=uid, name=name, organization=org or None, notes=notes or None, emails=emails)
+    return ParsedCard(uid=uid, name=name, organization=org or None, notes=notes or None, emails=emails,
+                      language=language)
 
 
 def apply_card(contact: Contact, card: ParsedCard) -> None:
@@ -221,6 +251,8 @@ def apply_card(contact: Contact, card: ParsedCard) -> None:
     contact.organization = card.organization
     contact.notes = card.notes
     contact.remote_uid = card.uid
+    if card.language and not contact.language:  # a locally chosen language always wins
+        contact.language = card.language
     has_pref = any(p for _, _, p in card.emails)
     contact.emails.clear()
     for i, (addr, label, pref) in enumerate(card.emails):
@@ -239,6 +271,8 @@ def to_vcard(c: Contact) -> str:
         v.add("org").value = [c.organization]
     if c.notes:
         v.add("note").value = c.notes
+    if language_code(c.language):
+        v.add("lang").value = language_code(c.language)
     v.add("uid").value = c.remote_uid or f"mailmcp-{c.id}"
     for e in c.emails:
         p = v.add("email")

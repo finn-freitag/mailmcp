@@ -440,9 +440,13 @@ async def contact_save(cid: str, request: Request, db: Session = Depends(require
     c = Contact() if cid == "new" else db.get(Contact, int(cid))
     if c is None:
         raise _NotFound()
-    if c.source_id:
-        flash(request, "Synced contacts are read-only - edit them in the source address book.", "error")
-        return back(f"/admin/contacts/{cid}")
+    language = contacts.language_name(str(f.get("language", "")))
+    if c.source_id:  # synced: only the local language preference is editable
+        c.language = language
+        db.commit()
+        flash(request, f"Language for '{c.name}' saved.")
+        return back("/admin/contacts")
+    c.language = language
     c.name = str(f.get("name", "")).strip()
     c.organization = str(f.get("organization", "")).strip() or None
     c.notes = str(f.get("notes", "")).strip() or None

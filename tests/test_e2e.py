@@ -163,11 +163,12 @@ def test_full_flow(env):
     # contact
     r = c.post("/admin/contacts/new", data={"name": "Jürgen Müller", "organization": "ACME GmbH", "notes": "landlord",
                                              "email": ["juergen@acme.example", "jm@private.example"],
-                                             "label": ["work", "home"], "primary": "0"})
+                                             "label": ["work", "home"], "primary": "0",
+                                             "language": "de"})
     assert r.status_code == 303
     # vCard import
     vcf = ("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Erika Mustermann\r\nUID:abc-1\r\nORG:Example Inc\r\n"
-           "EMAIL;TYPE=INTERNET,WORK:erika@example.org\r\nEND:VCARD\r\n"
+           "EMAIL;TYPE=INTERNET,WORK:erika@example.org\r\nLANG:en-GB\r\nEND:VCARD\r\n"
            "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:No Mail\r\nEND:VCARD\r\n")
     r = c.post("/admin/contacts/import", files={"file": ("c.vcf", vcf, "text/vcard")})
     assert r.status_code == 303
@@ -188,6 +189,10 @@ def test_full_flow(env):
     found = tool_json(mcp_call(base, key, "search_contacts", {"query": "jurgen"}))["results"]
     assert found and found[0]["name"] == "Jürgen Müller"
     assert "acme.example" not in json.dumps(found)  # addresses hidden
+    assert found[0]["language"] == "German"  # 'de' normalised
+    erika = tool_json(mcp_call(base, key, "search_contacts", {"query": "erika"}))["results"][0]
+    assert erika["language"] == "English"  # from vCard LANG
+    assert "LANG:de" in c.get("/admin/contacts/export.vcf").text
     ref_home = found[0]["emails"][1]["recipient"]
 
     # --- send with review

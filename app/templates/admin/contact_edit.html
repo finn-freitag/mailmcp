@@ -4,13 +4,19 @@
 <p class="small"><a href="/admin/contacts">← Address book</a></p>
 <h1>{{ 'New contact' if is_new else c.name }}</h1>
 {% set ro = c.source_id is not none %}
-{% if ro %}<div class="flash warn">Synced from "{{ c.source.name }}" – read-only here. Edit it in the source address book.</div>{% endif %}
+{% if ro %}<div class="flash warn">Synced from "{{ c.source.name }}" – read-only here except for the language. Edit everything else in the source address book.</div>{% endif %}
 <form method="post" action="/admin/contacts/{{ 'new' if is_new else c.id }}" class="card">
 <fieldset {{ 'disabled' if ro }} style="border:0;padding:0;margin:0">
   <div class="grid2" style="margin-bottom:14px">
     <div><label>Name *</label><input type="text" name="name" value="{{ c.name or '' }}" required></div>
     <div><label>Organization</label><input type="text" name="organization" value="{{ c.organization or '' }}"></div>
   </div>
+</fieldset>
+  <div style="margin-bottom:14px"><label>Email language</label>
+    <input type="text" name="language" value="{{ c.language or '' }}" list="langs" placeholder="No preference" style="max-width:260px">
+    <datalist id="langs">{% for l in ['German','English','French','Spanish','Italian','Dutch','Portuguese','Polish','Danish','Swedish','Norwegian','Finnish','Czech','Turkish'] %}<option value="{{ l }}">{% endfor %}</datalist>
+    <div class="hint">AI agents write emails to this person in this language by default. Leave empty for no preference.</div></div>
+<fieldset {{ 'disabled' if ro }} style="border:0;padding:0;margin:0">
   <div style="margin-bottom:14px"><label>Notes</label><textarea name="notes" placeholder="Visible to AI agents – e.g. 'my landlord', 'accountant'">{{ c.notes or '' }}</textarea>
     <div class="hint">Notes are searchable and visible to AI agents (helps them find the right person).</div></div>
   <label>Email addresses *</label>
@@ -26,8 +32,8 @@
   {% endfor %}
   </div>
   <button type="button" class="btn btn-sm" onclick="addRow()">+ Add address</button>
-  <div class="row" style="margin-top:18px"><button class="btn btn-primary">Save</button><a class="btn" href="/admin/contacts">Cancel</a></div>
 </fieldset>
+  <div class="row" style="margin-top:18px"><button class="btn btn-primary">Save</button><a class="btn" href="/admin/contacts">Cancel</a></div>
 </form>
 <script>
 function renum(){document.querySelectorAll('#emails input[type=radio]').forEach((r,i)=>r.value=i)}

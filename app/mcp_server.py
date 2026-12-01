@@ -27,6 +27,7 @@ Workflow:
    recipient references like 'contact:12' (primary address) or 'email:34' (specific address) -
    real addresses are deliberately hidden. Pass those references as recipients.
    Plain email addresses work too unless the API key is restricted to the address book.
+   If a contact has a "language", write emails to that person in this language unless told otherwise.
 3. Call send_email. If the account requires review, the user is notified and must approve the
    mail first; the result has status 'pending'. Use get_email_status later to check whether it was
    sent, denied (with an optional note from the user), or expired. Do not resend a pending mail.
@@ -146,7 +147,8 @@ async def list_accounts(ctx: Context) -> str:
 
 @mcp.tool(description="Search the user's address book by name, company, notes or label. Returns opaque "
                       "recipient references (e.g. 'contact:12', 'email:34') usable in send_email; "
-                      "the actual email addresses are not revealed.")
+                      "the actual email addresses are not revealed. 'language' is the language the user wants "
+                      "emails to this person written in (null = no preference).")
 async def search_contacts(
     ctx: Context,
     query: Annotated[str, Field(description="Name, part of a name, company, ... Empty lists all contacts.")] = "",

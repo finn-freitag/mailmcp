@@ -54,11 +54,16 @@ def test_carddav_sync(tmp_path, monkeypatch):
             assert "1 contacts" in status, status
             names = [c.name for c in db.scalars(dbm.select(dbm.Contact))]
             assert names == ["Anna Schmidt"]
+            anna = db.scalar(dbm.select(dbm.Contact))
+            anna.language = "French"  # local preference on a synced contact
+            db.commit()
             # update + delete on server
             put("a.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\r\nFN:Anna Meier\r\nEMAIL:anna@example.org\r\nEND:VCARD\r\n")
             put("c.vcf", "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:c\r\nFN:Carl\r\nEMAIL:c@example.org\r\nEND:VCARD\r\n")
             carddav.sync_source(db, src)
             assert sorted(c.name for c in db.scalars(dbm.select(dbm.Contact))) == ["Anna Meier", "Carl"]
+            anna = db.scalar(dbm.select(dbm.Contact).where(dbm.Contact.name == "Anna Meier"))
+            assert anna.language == "French"  # survives re-sync of a changed card
             httpx.delete(book + "c.vcf", auth=auth)
             carddav.sync_source(db, src)
             assert [c.name for c in db.scalars(dbm.select(dbm.Contact))] == ["Anna Meier"]

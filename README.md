@@ -24,6 +24,7 @@ AI agent ──MCP (API key)──▶ MailMCP ──▶ notification (ntfy / ema
 - **Address book.** Agents search by name, company or notes and get opaque references (`contact:12`, `email:34`). **They never see the real addresses.** The address book has:
   - CardDAV sync (Nextcloud, iCloud, Fastmail, mailbox.org, Posteo, Radicale, Baïkal, Synology, SOGo, …) with automatic discovery
   - vCard import/export (for Google Contacts, Outlook, Apple, Thunderbird exports)
+  - Preferred **email language** per contact (e.g. German for one person, English for another). Agents see it in search results and write in that language by default. It can also be set on synced contacts and survives re-syncs. vCard `LANG` is imported and exported.
 - **API keys** per agent/client. Each key can be limited to certain accounts, made to always require review, restricted to address-book recipients only, or blocked from the address book. Keys are stored only as hashes.
 - Plain-text or HTML mails, attachments, inline images (`cid:`), Reply-To, threading (`In-Reply-To`).
 - **Mail log / "Sent" tab.** All sent mails can be read at any time, like a Sent folder, with search and an account filter. Denied and expired mails stay readable under "All mails". Optional retention period. The log can be turned off: then body and attachments are deleted as soon as a mail is finished, and only metadata is kept.
@@ -92,7 +93,7 @@ claude mcp add --transport http mailmcp https://mailmcp.example.com/mcp --header
 | Tool | |
 |---|---|
 | `list_accounts` | Sender accounts the key may use, and whether they need review |
-| `search_contacts(query, limit)` | Address book search. Returns `contact:<id>` / `email:<id>` references, no addresses |
+| `search_contacts(query, limit)` | Address book search. Returns `contact:<id>` / `email:<id>` references and the preferred `language`, no addresses |
 | `get_contact(contact_id)` | One contact (addresses hidden) |
 | `send_email(to, subject, body, body_format, account, cc, bcc, attachments, text_alternative, reply_to, in_reply_to, timeout_hours, callback_url, callback_events, callback_secret)` | Send or submit a mail for review. Recipients are references or plain addresses. Attachments use `{filename, content_base64 \| content_text, content_type?, content_id?}` |
 | `get_email_status(message_id)` | `pending`, `sent`, `denied` (+ the user's note), `failed`, `expired`, `cancelled` |
