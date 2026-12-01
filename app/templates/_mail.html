@@ -3,6 +3,7 @@
   {{ msg.status|status }}
   {% if msg.api_key %}<span class="muted small">requested by <b>{{ msg.api_key.name }}</b></span>{% endif %}
   <span class="muted small">· {{ msg.created_at|dt }}</span>
+  {% if (msg.version or 1) > 1 %}<span class="badge badge-pending" title="The agent changed this draft">revision {{ msg.version }}{% if msg.updated_at %} · updated {{ msg.updated_at|dt }}{% endif %}</span>{% endif %}
   {% if msg.status == 'pending' and msg.expires_at %}<span class="muted small">· expires {{ msg.expires_at|dt }}</span>{% endif %}
 </div>
 <dl class="kv">

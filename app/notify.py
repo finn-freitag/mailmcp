@@ -27,6 +27,7 @@ _tpl = Environment(
 )
 
 DEFAULT_NTFY_SERVER = "https://ntfy.sh"
+APPROVAL_EVENTS = ("approval_requested", "draft_updated")
 
 
 def links(db: Session, msg: Message) -> dict[str, str]:
@@ -53,6 +54,7 @@ def payload(db: Session, msg: Message, event: str = "approval_requested") -> dic
         "event": event,
         "id": msg.id,
         "status": msg.status,
+        "version": msg.version or 1,
         "account": {"id": msg.account.id, "name": msg.account.name, "email": msg.account.email},
         "agent": msg.api_key.name if msg.api_key else None,
         "from": msg.account.from_header,
@@ -95,9 +97,10 @@ async def _ntfy(db: Session, ch: NotificationChannel, msg: Message, event: str) 
         "click": lk["review_url"],
         "tags": ["email"],
     }
-    if event == "approval_requested":
+    if event in APPROVAL_EVENTS:
         agent = f" by {msg.api_key.name}" if msg.api_key else ""
-        data["title"] = f"Approve email{agent}?"
+        data["title"] = (f"Updated draft (rev. {msg.version}){agent} – approve?" if event == "draft_updated"
+                         else f"Approve email{agent}?")
         data["priority"] = int(cfg.get("priority") or 4)
         if cfg.get("button_mode") == "http":
             data["actions"] = [
@@ -157,7 +160,8 @@ async def _email(db: Session, ch: NotificationChannel, msg: Message, event: str)
     }
     em = EmailMessage()
     em["To"] = to
-    prefix = "[Approval needed]" if event == "approval_requested" else f"[{msg.status.capitalize()}]"
+    prefix = {"approval_requested": "[Approval needed]", "draft_updated": f"[Approval needed – updated, rev. {msg.version}]"
+              }.get(event, f"[{msg.status.capitalize()}]")
     em["Subject"] = f"{prefix} {msg.subject or '(no subject)'}"
     em["X-MailMCP-Message"] = msg.id
     plain = _tpl.get_template("notify_email.txt").render(**ctx)
@@ -201,7 +205,7 @@ async def dispatch(db: Session, msg: Message, event: str = "approval_requested")
     for ch in channels:
         if not ch.applies_to(msg.account_id):
             continue
-        if event != "approval_requested" and not ch.notify_direct_sends:
+        if event not in APPROVAL_EVENTS and not ch.notify_direct_sends:
             continue
         try:
             await send_channel(db, ch, msg, event)

@@ -20,6 +20,7 @@ AI agent ──MCP (API key)──▶ MailMCP ──▶ notification (ntfy / ema
   - **Email**: contains the full draft, Approve/Deny buttons and a link to the review page.
   - **Custom HTTP webhook**: a JSON payload with `review_url`, `approve_url`, `deny_url` and the mail metadata. Optional HMAC signature and custom headers.
   - Each channel can be limited to certain accounts and can also report mails that were sent directly.
+- **Draft updates.** While a mail waits for review, the agent can change it with `update_email`. Every revision triggers a new notification and gets new approve/deny links, so links of older revisions stop working: you can never approve a version you haven't seen. This can be turned off in Settings.
 - **Direct sending.** Turn review off for an account and agents send immediately. An API key can still force review.
 - **Address book.** Agents search by name, company or notes and get opaque references (`contact:12`, `email:34`). **They never see the real addresses.** The address book has:
   - CardDAV sync (Nextcloud, iCloud, Fastmail, mailbox.org, Posteo, Radicale, Baïkal, Synology, SOGo, …) with automatic discovery
@@ -98,6 +99,7 @@ claude mcp add --transport http mailmcp https://mailmcp.example.com/mcp --header
 | `send_email(to, subject, body, body_format, account, cc, bcc, attachments, text_alternative, reply_to, in_reply_to, timeout_hours, callback_url, callback_events, callback_secret)` | Send or submit a mail for review. Recipients are references or plain addresses. Attachments use `{filename, content_base64 \| content_text, content_type?, content_id?}` |
 | `get_email_status(message_id)` | `pending`, `sent`, `denied` (+ the user's note), `failed`, `expired`, `cancelled` |
 | `list_emails(status, limit)` | Recent mails of this key |
+| `update_email(message_id, to?, cc?, bcc?, subject?, body?, body_format?, text_alternative?, attachments?, reply_to?, timeout_hours?)` | Change a pending draft. Only the given fields change; lists replace the old ones. Creates a new revision and notifies you again |
 | `cancel_email(message_id)` | Withdraw a pending mail |
 
 ### Getting the outcome
@@ -142,6 +144,7 @@ Headers: `X-MailMCP-Event`, `X-MailMCP-Message-Id`, `X-MailMCP-Attempt`, and `X-
 
 - The review, approve and deny links each contain their own 256-bit random token. Anyone with a link can act on that mail, so don't forward notifications.
 - Opening an approve/deny link with GET never acts by itself. In "one click" mode (Settings), a small script in the browser submits a POST right away. Mail security scanners that prefetch links don't run it, so they can't approve mails by accident. "Confirm" mode always shows a button. A plain `POST` to the link acts immediately (used by ntfy background buttons and webhooks).
+- Each draft revision has its own links. Approving from the admin page or review page also checks the revision, so a draft changed by the agent after you opened it is never sent.
 - HTML drafts are shown in a sandboxed iframe with a strict CSP: no scripts, no forms.
 - On a public ntfy server, anyone who knows the topic can read your notifications (recipient, subject, preview). Keep the generated topic secret, or use your own ntfy server with access control.
 - The admin UI uses a session cookie (SameSite=Lax) and blocks cross-site POSTs. Repeated wrong passwords trigger a login rate limit.

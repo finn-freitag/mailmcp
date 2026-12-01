@@ -32,6 +32,8 @@ Workflow:
    mail first; the result has status 'pending'. Use get_email_status later to check whether it was
    sent, denied (with an optional note from the user), or expired. Do not resend a pending mail.
    Optional: timeout_hours sets how long the mail may wait for approval (server default otherwise).
+   While a mail is still pending you may change it with update_email (only the fields you pass change);
+   the user then gets a fresh notification for the new revision. Prefer this over cancel + resend.
 4. Optional callback: if you (or your automation) can receive HTTP requests, pass callback_url to
    send_email. MailMCP then POSTs a JSON status update there when the mail is sent, denied or
    fails. Add "expired" to callback_events to also be told when nobody decided before the timeout.
@@ -93,6 +95,10 @@ def _msg_info(m: Message) -> dict[str, Any]:
     }
     if m.status == "pending" and m.expires_at:
         d["expires_at"] = m.expires_at.isoformat()
+    if (m.version or 1) > 1:
+        d["revision"] = m.version
+        if m.updated_at:
+            d["updated_at"] = m.updated_at.isoformat()
     if m.decided_at:
         d["decided_at"] = m.decided_at.isoformat()
     if m.decision_note:
@@ -256,6 +262,50 @@ async def list_emails(
             q = q.where(Message.status == status)
         rows = db.scalars(q.order_by(Message.created_at.desc()).limit(limit)).all()
         return json.dumps([_msg_info(m) for m in rows], ensure_ascii=False, indent=1)
+
+
+@mcp.tool(description="Change an email that is still pending review. Only the fields you pass are changed "
+                      "(lists/attachments are replaced as a whole; pass [] to clear cc/bcc/attachments). "
+                      "The user is notified about the new revision; links to the old revision stop working.")
+async def update_email(
+    ctx: Context,
+    message_id: str,
+    to: Annotated[list[str] | None, Field(description="New recipients (replaces the list)")] = None,
+    cc: list[str] | None = None,
+    bcc: list[str] | None = None,
+    subject: str | None = None,
+    body: Annotated[str | None, Field(description="New body (plain text or HTML per body_format)")] = None,
+    body_format: Annotated[Literal["text", "html"] | None, Field(
+        description="Only needed when switching format; requires body")] = None,
+    text_alternative: str | None = None,
+    attachments: Annotated[list[AttachmentIn] | None, Field(
+        description="New attachment list (replaces all attachments; [] removes them)")] = None,
+    reply_to: str | None = None,
+    timeout_hours: Annotated[float | None, Field(
+        description="New approval timeout, counted from now")] = None,
+) -> str:
+    with SessionLocal() as db:
+        key = _load_key(db, ctx)
+        m = db.get(Message, message_id)
+        if m is None or m.api_key_id != key.id:
+            raise ToolError("Unknown message_id")
+        kw: dict[str, Any] = {}
+        for name, val in (("to", to), ("cc", cc), ("bcc", bcc), ("subject", subject), ("body", body),
+                          ("body_format", body_format), ("text_alternative", text_alternative),
+                          ("reply_to", reply_to), ("timeout_hours", timeout_hours)):
+            if val is not None:
+                kw[name] = val
+        if attachments is not None:
+            kw["attachments"] = [a.model_dump() for a in attachments]
+        try:
+            m, notified = await service.update_message(db, m, key=key, **kw)
+        except (service.DraftError, contacts.RecipientError) as e:
+            raise ToolError(str(e)) from e
+        info = _msg_info(m)
+        info["hint"] = f"Draft updated to revision {m.version}; the user was notified again. " + STATUS_HINT["pending"]
+        if not any(r.endswith(": ok") for r in notified):
+            info["warning"] = "No notification could be delivered to the user - tell them a mail awaits approval."
+        return json.dumps(info, ensure_ascii=False, indent=1)
 
 
 @mcp.tool(description="Withdraw an email that is still pending review.")

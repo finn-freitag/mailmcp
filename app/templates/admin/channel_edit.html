@@ -39,7 +39,7 @@
   </div>
   <div style="margin-bottom:12px"><label>Extra headers</label><textarea name="headers" class="mono" placeholder="Authorization: Bearer xyz">{{ cfg.headers or '' }}</textarea><div class="hint">One <code>Name: value</code> per line.</div></div>
   <details><summary class="small">Payload (JSON)</summary><pre class="code">{
-  "event": "approval_requested",   // or "sent_directly"
+  "event": "approval_requested",   // or "draft_updated", "sent_directly"
   "id": "…", "status": "pending",
   "account": {"id": 1, "name": "Work", "email": "me@example.com"},
   "agent": "Claude", "from": "Me &lt;me@example.com&gt;",

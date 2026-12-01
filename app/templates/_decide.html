@@ -2,6 +2,7 @@
 {% if msg.status in ('pending', 'failed') %}
 <div class="decide">
   <form method="post" id="decide-form">
+    <input type="hidden" name="version" value="{{ msg.version or 1 }}">
     <input type="text" name="note" placeholder="Optional note for the AI agent (e.g. why you deny)" style="margin-bottom:10px">
     <div class="row">
       <button class="btn btn-ok btn-big" formaction="{{ action_base }}/approve">✓ {{ 'Retry sending' if msg.status == 'failed' else 'Approve & send' }}</button>

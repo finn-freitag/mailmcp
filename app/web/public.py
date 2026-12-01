@@ -25,6 +25,20 @@ def _not_found(request: Request) -> HTMLResponse:
                  text="This link is invalid or the email was deleted.", kind="error", msg=None)
 
 
+def _missing(request: Request, db: Session, token: str) -> HTMLResponse:
+    """Unknown token - maybe a link from a notification of an older draft revision."""
+    msg = service.find_superseded(db, token)
+    if msg is None:
+        return _not_found(request)
+    if msg.status == "pending":
+        text = (f"The AI agent changed this draft after this notification was sent (now revision {msg.version}). "
+                "Links of older revisions no longer work, so nothing was approved or denied. "
+                "Please review the current version.")
+    else:
+        text = f"This draft was changed later and is now {msg.status}."
+    return _page(request, "public/result.html", 409, title="Draft was updated", text=text, kind="info", msg=msg)
+
+
 def _ctx_for(msg: Message) -> dict:
     return {"msg": msg, "base": f"/r/{msg.review_token}"}
 
@@ -34,7 +48,7 @@ def _ctx_for(msg: Message) -> dict:
 def review(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.review_token, token)
     if msg is None:
-        return _not_found(request)
+        return _missing(request, db, token)
     if msg.status == "pending" and msg.expires_at and msg.expires_at < utcnow():
         service.expire_one(db, msg)
     return _page(request, "public/review.html", **_ctx_for(msg), admin=False)
@@ -101,9 +115,10 @@ def review_cid(token: str, cid: str, db: Session = Depends(get_db)):
 async def review_approve(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.review_token, token)
     if msg is None:
-        return _not_found(request)
+        return _missing(request, db, token)
     form = await request.form()
-    changed, info = await service.approve(db, msg, "review_page", (form.get("note") or "").strip() or None)
+    changed, info = await service.approve(db, msg, "review_page", (form.get("note") or "").strip() or None,
+                                          expected_version=_ver(form))
     return _result(request, msg, info, changed)
 
 
@@ -111,10 +126,16 @@ async def review_approve(token: str, request: Request, db: Session = Depends(get
 async def review_deny(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.review_token, token)
     if msg is None:
-        return _not_found(request)
+        return _missing(request, db, token)
     form = await request.form()
-    changed, info = service.deny(db, msg, "review_page", (form.get("note") or "").strip() or None)
+    changed, info = service.deny(db, msg, "review_page", (form.get("note") or "").strip() or None,
+                                 expected_version=_ver(form))
     return _result(request, msg, info, changed)
+
+
+def _ver(form) -> int | None:
+    v = str(form.get("version") or "")
+    return int(v) if v.isdigit() else None
 
 
 def _result(request: Request, msg: Message, info: str, changed: bool) -> HTMLResponse:
@@ -136,14 +157,14 @@ def _link_page(request: Request, db: Session, msg: Message, action: str, token: 
 @router.get("/a/{token}", response_class=HTMLResponse)
 def approve_link(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.approve_token, token)
-    return _not_found(request) if msg is None else _link_page(request, db, msg, "approve", token)
+    return _missing(request, db, token) if msg is None else _link_page(request, db, msg, "approve", token)
 
 
 @router.post("/a/{token}", response_class=HTMLResponse)
 async def approve_link_post(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.approve_token, token)
     if msg is None:
-        return _not_found(request)
+        return _missing(request, db, token)
     changed, info = await service.approve(db, msg, "approve_link")
     return _result(request, msg, info, changed)
 
@@ -151,13 +172,13 @@ async def approve_link_post(token: str, request: Request, db: Session = Depends(
 @router.get("/d/{token}", response_class=HTMLResponse)
 def deny_link(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.deny_token, token)
-    return _not_found(request) if msg is None else _link_page(request, db, msg, "deny", token)
+    return _missing(request, db, token) if msg is None else _link_page(request, db, msg, "deny", token)
 
 
 @router.post("/d/{token}", response_class=HTMLResponse)
 def deny_link_post(token: str, request: Request, db: Session = Depends(get_db)):
     msg = service.find_by_token(db, Message.deny_token, token)
     if msg is None:
-        return _not_found(request)
+        return _missing(request, db, token)
     changed, info = service.deny(db, msg, "deny_link")
     return _result(request, msg, info, changed)

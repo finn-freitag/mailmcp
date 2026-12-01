@@ -1,4 +1,4 @@
-{% if event == 'approval_requested' %}An AI agent{% if msg.api_key %} ({{ msg.api_key.name }}){% endif %} wants to send an email. Please review it.
+{% if event in ('approval_requested', 'draft_updated') %}An AI agent{% if msg.api_key %} ({{ msg.api_key.name }}){% endif %} wants to send an email{% if event == 'draft_updated' %} (UPDATED draft, revision {{ msg.version }} – earlier links no longer work){% endif %}. Please review it.
 
 APPROVE & SEND: {{ approve_url }}
 DENY:           {{ deny_url }}

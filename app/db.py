@@ -191,6 +191,9 @@ class Message(Base):
     callback_delivered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     # mail log: body + attachment data removed (log disabled / retention passed)
     content_purged: Mapped[bool] = mapped_column(Boolean, default=False)
+    # draft revisions (agent may update a pending draft; every update rotates the links)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     account: Mapped[Account] = relationship()
     api_key: Mapped[ApiKey | None] = relationship()
@@ -205,6 +208,17 @@ class Message(Base):
     @property
     def visible_attachments(self) -> list["Attachment"]:
         return [a for a in self.attachments if not a.inline]
+
+
+class SupersededToken(Base):
+    """Links from notifications of an older draft revision -> point to the current one."""
+
+    __tablename__ = "superseded_tokens"
+    token: Mapped[str] = mapped_column(String(64), primary_key=True)
+    message_id: Mapped[str] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"), index=True)
+    version: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
+    message: Mapped["Message"] = relationship()
 
 
 class Attachment(Base):
@@ -296,6 +310,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "keep_mail_log": True,
     # delete contents of finished mails after N days (0 = keep forever)
     "mail_log_retention_days": 0,
+    # agents may change their own drafts while they are still pending review
+    "allow_draft_updates": True,
 }
 
 

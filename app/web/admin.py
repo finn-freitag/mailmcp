@@ -251,7 +251,9 @@ def message_cid(mid: str, cid: str, db: Session = Depends(require_admin)):
 async def message_approve(mid: str, request: Request, db: Session = Depends(require_admin)):
     m = _msg(db, mid)
     f = await request.form()
-    _, info = await service.approve(db, m, "admin", (f.get("note") or "").strip() or None)
+    v = str(f.get("version") or "")
+    _, info = await service.approve(db, m, "admin", (f.get("note") or "").strip() or None,
+                                    expected_version=int(v) if v.isdigit() else None)
     flash(request, info, "ok" if m.status == "sent" else "error")
     return back(f"/admin/messages/{mid}")
 
@@ -260,7 +262,9 @@ async def message_approve(mid: str, request: Request, db: Session = Depends(requ
 async def message_deny(mid: str, request: Request, db: Session = Depends(require_admin)):
     m = _msg(db, mid)
     f = await request.form()
-    _, info = service.deny(db, m, "admin", (f.get("note") or "").strip() or None)
+    v = str(f.get("version") or "")
+    _, info = service.deny(db, m, "admin", (f.get("note") or "").strip() or None,
+                           expected_version=int(v) if v.isdigit() else None)
     flash(request, info)
     return back(f"/admin/messages/{mid}")
 
@@ -704,7 +708,8 @@ def settings_page(request: Request, db: Session = Depends(require_admin)):
     return render(request, db, "admin/settings.html",
                   s={k: get_setting(db, k) for k in ("base_url", "review_expiry_hours", "link_mode",
                                                      "max_review_expiry_hours", "callback_allow_private",
-                                                     "keep_mail_log", "mail_log_retention_days")},
+                                                     "keep_mail_log", "mail_log_retention_days",
+                                                     "allow_draft_updates")},
                   env_password=bool(config.ADMIN_PASSWORD))
 
 
@@ -723,6 +728,7 @@ async def settings_save(request: Request, db: Session = Depends(require_admin)):
     except ValueError:
         pass
     set_setting(db, "callback_allow_private", f.get("callback_allow_private") == "on")
+    set_setting(db, "allow_draft_updates", f.get("allow_draft_updates") == "on")
     keep = f.get("keep_mail_log") == "on"
     if not keep and get_setting(db, "keep_mail_log"):
         flash(request, "Mail log disabled: contents of finished mails are being removed.", "warn")

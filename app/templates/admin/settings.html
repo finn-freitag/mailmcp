@@ -12,6 +12,9 @@
   <label>Agent callbacks</label>
   <label class="check"><input type="checkbox" name="callback_allow_private" {{ 'checked' if s.callback_allow_private }}> <span>Allow callback URLs on private / local networks
     <div class="hint">Off = callbacks only to public addresses (protects your LAN from requests triggered by agents). Turn on if your agents/automations run in your local network.</div></span></label>
+  <label style="margin-top:14px">Draft updates</label>
+  <label class="check"><input type="checkbox" name="allow_draft_updates" {{ 'checked' if s.allow_draft_updates }}> <span><b>Agents may update pending drafts</b>
+    <div class="hint">An agent can change recipients, subject, text or attachments of a mail that is still waiting for your review. You get a new notification for every revision; approve/deny links of older revisions stop working, so you never approve something you haven't seen.</div></span></label>
   <label style="margin-top:14px">Mail log ("Sent" tab)</label>
   <label class="check"><input type="checkbox" name="keep_mail_log" {{ 'checked' if s.keep_mail_log }}> <span><b>Keep a log of email contents</b>
     <div class="hint">Body and attachments of finished mails (sent, denied, expired, withdrawn) stay readable in MailMCP at any time. If off, contents are deleted as soon as a mail is finished; only metadata (status, subject, recipients, file names) is kept.</div></span></label>

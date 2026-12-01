@@ -315,7 +315,7 @@ def test_callbacks_and_timeout(env):
     assert send(callback_secret="x")["result"]["isError"]
 
     c.post("/admin/settings", data={"base_url": base, "review_expiry_hours": "72", "link_mode": "auto",
-                                    "max_review_expiry_hours": "720", "callback_allow_private": "on", "keep_mail_log": "on"})
+                                    "max_review_expiry_hours": "720", "callback_allow_private": "on", "keep_mail_log": "on", "allow_draft_updates": "on"})
 
     # --- approve -> 'email.sent' callback, signed
     res = tool_json(send(callback_url=env["cb_url"] + "/hook?t=abc", callback_secret="s3cret", timeout_hours=2))
@@ -387,7 +387,7 @@ def test_callbacks_and_timeout(env):
 def test_mail_log(env):
     base, key, c = env["base"], env["key"], env["client"]
     settings = {"base_url": base, "review_expiry_hours": "72", "link_mode": "auto",
-                "max_review_expiry_hours": "720", "callback_allow_private": "on"}
+                "max_review_expiry_hours": "720", "callback_allow_private": "on", "allow_draft_updates": "on"}
 
     # Sent tab lists sent mails, searchable by subject / body / recipient
     page = c.get("/admin/sent").text
@@ -434,3 +434,63 @@ def test_mail_log(env):
     c.post("/admin/settings", data={**settings, "keep_mail_log": "on", "mail_log_retention_days": "0.00001"})
     assert "fresh body" not in c.get(f"/admin/messages/{fresh['message_id']}").text
     c.post("/admin/settings", data={**settings, "keep_mail_log": "on", "mail_log_retention_days": "0"})
+
+
+def test_draft_update(env):
+    base, key, c, sink = env["base"], env["key"], env["client"], env["sink"]
+    call = lambda tool, args: mcp_call(base, key, tool, args)
+
+    res = tool_json(call("send_email", {"account": "Work", "to": ["contact:1"], "subject": "Draft v1",
+                                         "body": "first version",
+                                         "attachments": [{"filename": "old.txt", "content_text": "old"}]}))
+    mid = res["message_id"]
+    old = env["ntfy_posts"][-1]
+    old_review, old_approve = old["click"], old["actions"][0]["url"]
+
+    # validation
+    assert call("update_email", {"message_id": mid})["result"]["isError"]  # nothing to update
+    assert call("update_email", {"message_id": mid, "to": []})["result"]["isError"]  # no recipients left
+    assert call("update_email", {"message_id": mid, "body_format": "html"})["result"]["isError"]  # format w/o body
+
+    before = len(sink.messages)
+    upd = tool_json(call("update_email", {"message_id": mid, "subject": "Draft v2", "body": "<p>second <b>version</b></p>",
+                                          "body_format": "html", "cc": ["contact:2"], "attachments": [],
+                                          "timeout_hours": 5}))
+    assert upd["revision"] == 2 and upd["subject"] == "Draft v2" and upd["attachments"] == []
+    assert upd["status"] == "pending"
+    new = env["ntfy_posts"][-1]
+    assert new["title"].startswith("Updated draft (rev. 2)")
+    assert new["click"] != old_review and new["actions"][0]["url"] != old_approve
+    # the email notification channel got an "updated" mail too
+    assert "updated, rev. 2" in message_from_bytes(sink.messages[-1][1], policy=policy.default)["Subject"]
+    assert len(sink.messages) == before + 1
+
+    # old links do nothing but point to the new revision
+    r = httpx.post(old_approve)
+    assert r.status_code == 409 and "revision 2" in r.text
+    assert httpx.get(old_review).status_code == 409
+    assert len(sink.messages) == before + 1
+
+    # admin approving a stale page (version 1) does not send
+    r = c.post(f"/admin/messages/{mid}/approve", data={"version": "1"}, follow_redirects=True)
+    assert "changed this draft" in r.text
+    assert len(sink.messages) == before + 1
+    assert "second" in httpx.get(new["click"] + "/body").text
+
+    # current link sends the new content
+    assert "Email sent" in httpx.post(new["actions"][0]["url"]).text
+    sent = message_from_bytes(sink.messages[-1][1], policy=policy.default)
+    assert sent["Subject"] == "Draft v2" and "Erika" in sent["Cc"]
+    assert list(sent.iter_attachments()) == []
+    # no updates after the decision
+    r = call("update_email", {"message_id": mid, "subject": "too late"})
+    assert r["result"]["isError"] and "sent" in r["result"]["content"][0]["text"]
+
+    # opt-out
+    settings = {"base_url": base, "review_expiry_hours": "72", "link_mode": "auto", "max_review_expiry_hours": "720",
+                "callback_allow_private": "on", "keep_mail_log": "on"}
+    c.post("/admin/settings", data=settings)
+    res = tool_json(call("send_email", {"account": "Work", "to": ["contact:1"], "subject": "x", "body": "x"}))
+    r = call("update_email", {"message_id": res["message_id"], "subject": "y"})
+    assert r["result"]["isError"] and "disabled" in r["result"]["content"][0]["text"]
+    c.post("/admin/settings", data={**settings, "allow_draft_updates": "on"})

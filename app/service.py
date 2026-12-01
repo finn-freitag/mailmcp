@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from . import callbacks, config, mailer, notify
 from .contacts import resolve_many
-from .db import Account, ApiKey, Attachment, Message, get_setting, utcnow
+from .db import Account, ApiKey, Attachment, Message, SupersededToken, get_setting, utcnow
 from .security import encrypt, token
 
 log = logging.getLogger("mailmcp.service")
@@ -207,18 +207,31 @@ async def _do_send(db: Session, msg: Message, via: str) -> Message:
     return msg
 
 
-async def approve(db: Session, msg: Message, via: str, note: str | None = None) -> tuple[bool, str]:
-    """Approve + send. Returns (changed, info)."""
+def _version_guard(expected_version: int | None):
+    return [] if expected_version is None else [Message.version == expected_version]
+
+
+async def approve(db: Session, msg: Message, via: str, note: str | None = None,
+                  expected_version: int | None = None) -> tuple[bool, str]:
+    """Approve + send. Returns (changed, info).
+
+    expected_version: the draft revision the user looked at; if the agent changed the draft in the
+    meantime nothing is sent. (Token links are revision-bound anyway, because updates rotate them.)
+    """
     if msg.status == "pending" and msg.expires_at and msg.expires_at < utcnow():
         expire_one(db, msg)
     # atomic claim, so double clicks / parallel requests never send twice
     res = db.execute(
-        update(Message).where(Message.id == msg.id, Message.status.in_(("pending", "failed")))
+        update(Message).where(Message.id == msg.id, Message.status.in_(("pending", "failed")),
+                              *_version_guard(expected_version))
         .values(status="sending", decided_at=utcnow(), decided_via=via, decision_note=note or None)
     )
     db.commit()
     if res.rowcount == 0:
         db.refresh(msg)
+        if expected_version is not None and msg.status == "pending" and msg.version != expected_version:
+            return False, (f"The agent changed this draft (now revision {msg.version}) after you opened it. "
+                           "Nothing was sent - please review the current version.")
         return False, f"This email is already {msg.status}."
     db.refresh(msg)
     await _do_send(db, msg, via)
@@ -227,17 +240,122 @@ async def approve(db: Session, msg: Message, via: str, note: str | None = None) 
     return True, f"Approved, but sending failed: {msg.error}"
 
 
-def deny(db: Session, msg: Message, via: str, note: str | None = None) -> tuple[bool, str]:
+def deny(db: Session, msg: Message, via: str, note: str | None = None,
+         expected_version: int | None = None) -> tuple[bool, str]:
     res = db.execute(
-        update(Message).where(Message.id == msg.id, Message.status.in_(("pending", "failed")))
+        update(Message).where(Message.id == msg.id, Message.status.in_(("pending", "failed")),
+                              *_version_guard(expected_version))
         .values(status="denied", decided_at=utcnow(), decided_via=via, decision_note=note or None)
     )
     db.commit()
     db.refresh(msg)
     if res.rowcount == 0:
+        if expected_version is not None and msg.status == "pending" and msg.version != expected_version:
+            return False, (f"The agent changed this draft (now revision {msg.version}) after you opened it. "
+                           "Nothing was changed - please review the current version.")
         return False, f"This email is already {msg.status}."
     _finalize(db, msg)
     return True, "Email denied. It will not be sent."
+
+
+_UNSET = object()
+
+
+async def update_message(
+    db: Session,
+    msg: Message,
+    *,
+    key: ApiKey | None,
+    to: Any = _UNSET, cc: Any = _UNSET, bcc: Any = _UNSET,
+    subject: Any = _UNSET, body: Any = _UNSET, body_format: Any = _UNSET, text_alternative: Any = _UNSET,
+    attachments: Any = _UNSET, reply_to: Any = _UNSET, timeout_hours: Any = _UNSET,
+) -> tuple[Message, list[str]]:
+    """Change a draft that is still pending review. Rotates all links and re-notifies the user."""
+    if not get_setting(db, "allow_draft_updates"):
+        raise DraftError("Updating drafts is disabled on this server. Use cancel_email and send a new mail.")
+    if msg.status != "pending":
+        raise DraftError(f"Only drafts pending review can be updated; this one is {msg.status}.")
+    if msg.expires_at and msg.expires_at < utcnow():
+        expire_one(db, msg)
+        raise DraftError("This draft has expired and can no longer be updated.")
+
+    # --- validate everything before touching the row
+    new: dict[str, Any] = {}
+    for field, value in (("to_json", to), ("cc_json", cc), ("bcc_json", bcc)):
+        if value is not _UNSET:
+            new[field] = resolve_many(db, value, key)
+    rcpts = [new.get(f, getattr(msg, f) or []) for f in ("to_json", "cc_json", "bcc_json")]
+    if not any(rcpts):
+        raise DraftError("At least one recipient is required")
+    if reply_to is not _UNSET:
+        new["reply_to"] = resolve_many(db, [reply_to], key)[0]["email"] if reply_to else None
+    if subject is not _UNSET:
+        new["subject"] = (subject or "").replace("\r", " ").replace("\n", " ").strip()
+    cur_fmt = "html" if msg.body_html else "text"
+    fmt = cur_fmt if body_format is _UNSET or body_format is None else str(body_format).lower()
+    if fmt not in ("text", "html"):
+        raise DraftError("body_format must be 'text' or 'html'")
+    if fmt != cur_fmt and body is _UNSET:
+        raise DraftError("Changing body_format requires passing the new body too")
+    if body is not _UNSET:
+        if fmt == "html":
+            new["body_html"] = body
+            new["body_text"] = (text_alternative if text_alternative is not _UNSET else None) or None
+        else:
+            new["body_text"] = body or None
+            new["body_html"] = None
+    elif text_alternative is not _UNSET:
+        if cur_fmt != "html":
+            raise DraftError("text_alternative only applies to HTML mails")
+        new["body_text"] = text_alternative or None
+    new_atts = _decode_attachments(attachments) if attachments is not _UNSET and attachments is not None else None
+    if timeout_hours is not _UNSET and timeout_hours is not None:
+        max_h = float(get_setting(db, "max_review_expiry_hours") or 720)
+        try:
+            hours = float(timeout_hours)
+        except (TypeError, ValueError) as e:
+            raise DraftError("timeout_hours must be a number") from e
+        if not (0 < hours <= max_h):
+            raise DraftError(f"timeout_hours must be greater than 0 and at most {max_h:g}")
+        new["expires_at"] = utcnow() + timedelta(hours=hours)
+    if not new and new_atts is None:
+        raise DraftError("Nothing to update - pass at least one field to change")
+
+    # --- atomically bump the revision + rotate links (fails if the user decided in the meantime)
+    old_version, old_tokens = msg.version or 1, (msg.review_token, msg.approve_token, msg.deny_token)
+    res = db.execute(
+        update(Message).where(Message.id == msg.id, Message.status == "pending",
+                              Message.version == old_version)
+        .values(version=old_version + 1, updated_at=utcnow(),
+                review_token=token(), approve_token=token(), deny_token=token())
+    )
+    db.commit()
+    if res.rowcount == 0:
+        db.refresh(msg)
+        raise DraftError(f"The draft could not be updated - it is now {msg.status} "
+                         f"(the user may have just decided on it).")
+    db.refresh(msg)
+    for t in old_tokens:
+        db.add(SupersededToken(token=t, message_id=msg.id, version=old_version))
+    for k, v in new.items():
+        setattr(msg, k, v)
+    if new_atts is not None:
+        msg.attachments.clear()
+        db.flush()
+        msg.attachments.extend(new_atts)
+    db.commit()
+    db.refresh(msg)
+    results = await notify.dispatch(db, msg, "draft_updated")
+    msg.notify_log = f"rev. {msg.version}: " + ("\n".join(results) or "No notification channel configured!")
+    db.commit()
+    return msg, results
+
+
+def find_superseded(db: Session, value: str) -> Message | None:
+    if not value or len(value) > 64:
+        return None
+    row = db.get(SupersededToken, value)
+    return row.message if row else None
 
 
 def cancel(db: Session, msg: Message) -> bool:
