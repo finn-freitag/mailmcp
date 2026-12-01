@@ -62,6 +62,23 @@ def env():
     ntfy = HTTPServer(("127.0.0.1", ntfy_port), Ntfy)
     threading.Thread(target=ntfy.serve_forever, daemon=True).start()
 
+    cb_port = free_port()
+    callbacks: list[dict] = []
+    cb_status = {"code": 200}
+
+    class CB(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            callbacks.append({"path": self.path, "headers": dict(self.headers), "body": body})
+            self.send_response(cb_status["code"])
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    cbs = HTTPServer(("127.0.0.1", cb_port), CB)
+    threading.Thread(target=cbs.serve_forever, daemon=True).start()
+
     data = tempfile.mkdtemp()
     base = f"http://127.0.0.1:{app_port}"
     proc = subprocess.Popen(
@@ -76,13 +93,15 @@ def env():
         except httpx.HTTPError:
             time.sleep(0.1)
     yield {"base": base, "smtp_port": smtp_port, "ntfy": f"http://127.0.0.1:{ntfy_port}", "sink": sink,
-           "ntfy_posts": ntfy_posts}
+           "ntfy_posts": ntfy_posts, "cb_url": f"http://127.0.0.1:{cb_port}", "callbacks": callbacks,
+           "cb_status": cb_status, "client": None}
     proc.terminate()
     out = proc.communicate(timeout=10)[0].decode()
     if os.environ.get("SHOW_LOG"):
         print(out)
     ctl.stop()
     ntfy.shutdown()
+    cbs.shutdown()
 
 
 def mcp_call(base: str, key: str, tool: str, args: dict) -> dict:
@@ -108,6 +127,7 @@ def tool_json(res: dict):
 def test_full_flow(env):
     base = env["base"]
     c = httpx.Client(base_url=base, follow_redirects=False)
+    env["client"] = c
 
     # first run setup
     assert c.get("/admin").headers["location"] == "/setup"
@@ -148,7 +168,7 @@ def test_full_flow(env):
     assert r.status_code == 303
 
     # api key
-    r = c.post("/admin/keys/new", data={"name": "Claude", "all_accounts": "on", "allow_contacts": "on",
+    r = c.post("/admin/keys/new", data={"name": "Claude", "all_accounts": "on", "allow_contacts": "on", "allow_callbacks": "on",
                                          "allow_raw_addresses": "on"})
     page = c.get("/admin/keys").text
     key = re.search(r"(mmcp_[A-Za-z0-9_\-]+)", page).group(1)
@@ -253,7 +273,102 @@ def test_full_flow(env):
               "/admin/notifications/new?kind=webhook", "/admin/notifications/new?kind=email",
               "/admin/keys", "/admin/settings", "/admin/contacts/export.vcf"]:
         assert c.get(p).status_code == 200, p
+    env["key"] = key
     # query-param key works
     r = httpx.post(base + f"/mcp?api_key={key}", headers={"Accept": "application/json, text/event-stream"},
                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})
     assert r.status_code == 200 and "send_email" in r.text
+
+
+def wait_for(pred, timeout=5.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        if pred():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def test_callbacks_and_timeout(env):
+    import hashlib
+    import hmac
+
+    base, key, c, cbs = env["base"], env["key"], env["client"], env["callbacks"]
+    send = lambda **kw: mcp_call(base, key, "send_email", {"account": "Work", "to": ["contact:1"],
+                                                            "subject": "CB", "body": "x", **kw})
+
+    # loopback callback URLs are blocked by default (SSRF protection)
+    r = send(callback_url=env["cb_url"] + "/hook")
+    assert r["result"]["isError"] and "private" in r["result"]["content"][0]["text"]
+    # invalid timeout / event / secret without url
+    assert send(timeout_hours=10000)["result"]["isError"]
+    assert send(callback_secret="x")["result"]["isError"]
+
+    c.post("/admin/settings", data={"base_url": base, "review_expiry_hours": "72", "link_mode": "auto",
+                                    "max_review_expiry_hours": "720", "callback_allow_private": "on"})
+
+    # --- approve -> 'email.sent' callback, signed
+    res = tool_json(send(callback_url=env["cb_url"] + "/hook?t=abc", callback_secret="s3cret", timeout_hours=2))
+    assert res["callback"]["status"] == "waiting"
+    exp = res["expires_at"]
+    from datetime import datetime, timezone
+    left = (datetime.fromisoformat(exp) - datetime.now(timezone.utc)).total_seconds()
+    assert 7000 < left <= 7200
+    approve_url = env["ntfy_posts"][-1]["actions"][0]["url"]
+    httpx.post(approve_url)
+    assert wait_for(lambda: len(cbs) == 1)
+    cb = cbs[-1]
+    payload = json.loads(cb["body"])
+    assert cb["path"] == "/hook?t=abc"
+    assert payload["event"] == "email.sent" and payload["message_id"] == res["message_id"]
+    assert "acme.example" not in cb["body"].decode()  # no addresses leaked
+    sig = hmac.new(b"s3cret", cb["body"], hashlib.sha256).hexdigest()
+    assert cb["headers"]["X-MailMCP-Signature"] == "sha256=" + sig
+    st = tool_json(mcp_call(base, key, "get_email_status", {"message_id": res["message_id"]}))
+    assert st["callback"]["status"] == "delivered"
+
+    # --- deny via sync link route -> immediate callback (no waiting for the background loop)
+    res = tool_json(send(callback_url=env["cb_url"] + "/deny"))
+    httpx.post(env["ntfy_posts"][-1]["actions"][1]["url"])
+    assert wait_for(lambda: len(cbs) == 2)
+    assert json.loads(cbs[-1]["body"])["event"] == "email.denied"
+
+    # --- timeout without 'expired' event -> no callback
+    res = tool_json(send(callback_url=env["cb_url"] + "/noexp", timeout_hours=0.0003))
+    time.sleep(1.3)
+    st = tool_json(mcp_call(base, key, "get_email_status", {"message_id": res["message_id"]}))
+    assert st["status"] == "expired"
+    time.sleep(0.5)
+    assert len(cbs) == 2
+
+    # --- timeout with 'expired' event -> callback
+    res = tool_json(send(callback_url=env["cb_url"] + "/exp", timeout_hours=0.0003,
+                         callback_events=["sent", "expired"]))
+    time.sleep(1.3)
+    tool_json(mcp_call(base, key, "get_email_status", {"message_id": res["message_id"]}))
+    assert wait_for(lambda: len(cbs) == 3)
+    assert cbs[-1]["path"] == "/exp" and json.loads(cbs[-1]["body"])["event"] == "email.expired"
+    # expired link can't be approved anymore
+    assert "already expired" in httpx.post(env["ntfy_posts"][-1]["actions"][0]["url"]).text
+
+    # --- failing receiver -> retry scheduled, visible in status
+    env["cb_status"]["code"] = 500
+    res = tool_json(send(callback_url=env["cb_url"] + "/fail"))
+    httpx.post(env["ntfy_posts"][-1]["actions"][1]["url"])
+    assert wait_for(lambda: len(cbs) == 4)
+    time.sleep(0.3)
+    st = tool_json(mcp_call(base, key, "get_email_status", {"message_id": res["message_id"]}))
+    assert st["callback"]["status"] == "pending" and st["callback"]["last_error"] == "HTTP 500"
+    # admin "retry callback" button delivers once the receiver works again
+    env["cb_status"]["code"] = 200
+    r = c.post(f"/admin/messages/{res['message_id']}/callback")
+    assert r.status_code == 303 and len(cbs) == 5
+    assert c.get(f"/admin/messages/{res['message_id']}").status_code == 200
+
+    # --- key without callback permission
+    c.post("/admin/keys/new", data={"name": "NoCB", "all_accounts": "on", "allow_contacts": "on",
+                                     "allow_raw_addresses": "on"})
+    key3 = re.search(r"(mmcp_[A-Za-z0-9_\-]+)", c.get("/admin/keys").text).group(1)
+    r = mcp_call(base, key3, "send_email", {"account": "Work", "to": ["contact:1"], "subject": "x", "body": "x",
+                                            "callback_url": env["cb_url"]})
+    assert r["result"]["isError"] and "callbacks" in r["result"]["content"][0]["text"]

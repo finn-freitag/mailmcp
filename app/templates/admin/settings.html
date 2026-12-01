@@ -7,7 +7,12 @@
     <div class="hint">Used for review / approve / deny links in notifications. Must be reachable from your phone.</div></div>
   <div style="margin-bottom:14px"><label>Review expiry (hours)</label><input type="number" step="0.5" min="0" name="review_expiry_hours" value="{{ s.review_expiry_hours }}">
     <div class="hint">Pending mails expire after this time and can no longer be approved. 0 = never.</div></div>
-  <label>Approve / Deny links</label>
+  <div style="margin-bottom:14px"><label>Max. timeout agents may request (hours)</label><input type="number" step="0.5" min="0.1" name="max_review_expiry_hours" value="{{ s.max_review_expiry_hours }}">
+    <div class="hint">Agents can set their own approval timeout per mail (<code>timeout_hours</code>) up to this limit.</div></div>
+  <label>Agent callbacks</label>
+  <label class="check"><input type="checkbox" name="callback_allow_private" {{ 'checked' if s.callback_allow_private }}> <span>Allow callback URLs on private / local networks
+    <div class="hint">Off = callbacks only to public addresses (protects your LAN from requests triggered by agents). Turn on if your agents/automations run in your local network.</div></span></label>
+  <label style="margin-top:14px">Approve / Deny links</label>
   <label class="check"><input type="radio" name="link_mode" value="auto" {{ 'checked' if s.link_mode != 'click' }}> <span><b>One click</b> – opening the link in a browser approves/denies immediately.
     <div class="hint">Uses a tiny script so mail security scanners that pre-fetch links don't trigger an approval.</div></span></label>
   <label class="check"><input type="radio" name="link_mode" value="click" {{ 'checked' if s.link_mode == 'click' }}> <span><b>Confirm</b> – the link opens a page with a confirm button.</span></label>

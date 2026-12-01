@@ -14,7 +14,7 @@ from sqlalchemy import select
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.routing import Route
 
-from . import __version__, carddav, config, service
+from . import __version__, callbacks, carddav, config, service
 from .db import AddressSource, init_db, session_scope, utcnow
 from .mcp_server import mcp, mcp_endpoint
 from .web import admin, public
@@ -54,14 +54,16 @@ async def _background() -> None:
                     await asyncio.to_thread(admin._sync_in_thread, sid)
                 except Exception as e:  # logged in sync_source
                     log.debug("sync %s failed: %s", sid, e)
+            await callbacks.process_due()
         except Exception:
             log.exception("Background task error")
-        await asyncio.sleep(60)
+        await asyncio.sleep(30)
 
 
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    callbacks.main_loop = asyncio.get_running_loop()
     task = asyncio.create_task(_background())
     async with mcp.session_manager.run():
         log.info("MailMCP %s started. MCP endpoint: /mcp", __version__)

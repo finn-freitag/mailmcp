@@ -140,6 +140,7 @@ class ApiKey(Base):
     force_review: Mapped[bool] = mapped_column(Boolean, default=False)
     allow_raw_addresses: Mapped[bool] = mapped_column(Boolean, default=True)
     allow_contacts: Mapped[bool] = mapped_column(Boolean, default=True)
+    allow_callbacks: Mapped[bool] = mapped_column(Boolean, default=True)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utcnow)
     last_used_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
@@ -177,6 +178,15 @@ class Message(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_id_header: Mapped[str | None] = mapped_column(Text, nullable=True)
     notify_log: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # agent callback webhook
+    callback_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    callback_secret_enc: Mapped[str | None] = mapped_column(Text, nullable=True)
+    callback_events: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    callback_status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # pending|delivered|failed
+    callback_attempts: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    callback_next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, index=True)
+    callback_last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    callback_delivered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
 
     account: Mapped[Account] = relationship()
     api_key: Mapped[ApiKey | None] = relationship()
@@ -274,6 +284,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     # auto  = approve/deny links act immediately in a browser (JS auto-submit; link scanners don't trigger it)
     # click = links open a confirmation page with a button
     "link_mode": "auto",
+    # upper limit for the pending timeout an agent may request (hours)
+    "max_review_expiry_hours": 720,
+    # allow agent callbacks to private / loopback / link-local addresses (e.g. LAN automation)
+    "callback_allow_private": False,
 }
 
 
@@ -301,6 +315,29 @@ def base_url(db: Session) -> str:
 
 def init_db() -> None:
     Base.metadata.create_all(engine)
+    _add_missing_columns()
+
+
+def _add_missing_columns() -> None:
+    """Tiny forward-only migration: add columns introduced in newer versions."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                ddl = f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {col.type.compile(engine.dialect)}'
+                default = getattr(col.default, "arg", None)
+                if isinstance(default, bool):
+                    ddl += f" DEFAULT {int(default)}"
+                elif isinstance(default, (int, float)):
+                    ddl += f" DEFAULT {default}"
+                elif isinstance(default, str):
+                    ddl += " DEFAULT '" + default.replace("'", "''") + "'"
+                conn.execute(text(ddl))
 
 
 __all__ = [

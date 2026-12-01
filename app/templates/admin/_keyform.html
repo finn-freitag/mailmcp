@@ -3,6 +3,7 @@
   <div style="margin-bottom:10px"><label>Name</label><input type="text" name="name" value="{{ k.name if k else '' }}" placeholder="Claude Desktop" required></div>
   <label class="check"><input type="checkbox" name="force_review" {{ 'checked' if k and k.force_review }}> <span>Always require review <div class="hint">Even for accounts where review is disabled.</div></span></label>
   <label class="check"><input type="checkbox" name="allow_contacts" {{ 'checked' if not k or k.allow_contacts }}> <span>May search the address book</span></label>
+  <label class="check"><input type="checkbox" name="allow_callbacks" {{ 'checked' if not k or k.allow_callbacks }}> <span>May use callback webhooks <div class="hint">Agent can pass a callback_url to be notified about the outcome.</div></span></label>
   <label class="check"><input type="checkbox" name="allow_raw_addresses" {{ 'checked' if not k or k.allow_raw_addresses }}> <span>May send to arbitrary addresses <div class="hint">Unchecked = only to address book contacts.</div></span></label>
 </div>
 <div>

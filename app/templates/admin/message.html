@@ -14,10 +14,17 @@
     {% if msg.decided_via %}<dt>Decided</dt><dd>{{ msg.decided_at|dt }} via {{ msg.decided_via }}</dd>{% endif %}
     {% if msg.sent_at %}<dt>Sent</dt><dd>{{ msg.sent_at|dt }}</dd>{% endif %}
     {% if msg.message_id_header %}<dt>Message-ID</dt><dd class="mono">{{ msg.message_id_header }}</dd>{% endif %}
+    {% if msg.callback_url %}<dt>Callback</dt><dd><span class="mono">{{ msg.callback_url }}</span><br>
+      <span class="muted">on {{ (msg.callback_events or ['sent','denied','failed'])|join(', ') }}{{ ' · signed' if msg.callback_secret_enc }}
+      · {{ msg.callback_status or 'waiting for decision' }}{% if msg.callback_attempts %} after {{ msg.callback_attempts }} attempt(s){% endif %}
+      {% if msg.callback_delivered_at %} · {{ msg.callback_delivered_at|dt }}{% endif %}
+      {% if msg.callback_status == 'pending' and msg.callback_next_at %} · next try {{ msg.callback_next_at|dt }}{% endif %}</span>
+      {% if msg.callback_last_error %}<br><span style="color:var(--err)">{{ msg.callback_last_error }}</span>{% endif %}</dd>{% endif %}
     {% if msg.notify_log %}<dt>Notified</dt><dd style="white-space:pre-line">{{ msg.notify_log }}</dd>{% endif %}
   </dl>
   <div class="row" style="margin-top:12px">
     {% if msg.status == 'pending' %}<form method="post" action="{{ base }}/renotify" class="inline"><button class="btn btn-sm">Resend notification</button></form>{% endif %}
+    {% if msg.callback_url and msg.status in (msg.callback_events or ['sent','denied','failed']) %}<form method="post" action="{{ base }}/callback" class="inline"><button class="btn btn-sm">{{ 'Resend' if msg.callback_status == 'delivered' else 'Retry' }} callback</button></form>{% endif %}
     <form method="post" action="{{ base }}/delete" class="inline" onsubmit="return confirm('Delete this message from the history?')"><button class="btn btn-sm btn-danger">Delete</button></form>
   </div>
 </div>

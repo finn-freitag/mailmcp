@@ -30,6 +30,11 @@ Workflow:
 3. Call send_email. If the account requires review, the user is notified and must approve the
    mail first; the result has status 'pending'. Use get_email_status later to check whether it was
    sent, denied (with an optional note from the user), or expired. Do not resend a pending mail.
+   Optional: timeout_hours sets how long the mail may wait for approval (server default otherwise).
+4. Optional callback: if you (or your automation) can receive HTTP requests, pass callback_url to
+   send_email. MailMCP then POSTs a JSON status update there when the mail is sent, denied or
+   fails. Add "expired" to callback_events to also be told when nobody decided before the timeout.
+   Pass callback_secret to get an HMAC-SHA256 signature of the body in X-MailMCP-Signature.
 """
 
 mcp = MCPServer(
@@ -97,11 +102,20 @@ def _msg_info(m: Message) -> dict[str, Any]:
         d["email_message_id"] = m.message_id_header
     if m.error:
         d["error"] = m.error
+    if m.callback_url:
+        d["callback"] = {
+            "events": m.callback_events,
+            "status": m.callback_status or "waiting",
+            "attempts": m.callback_attempts or 0,
+        }
+        if m.callback_last_error:
+            d["callback"]["last_error"] = m.callback_last_error
     return d
 
 
 STATUS_HINT = {
-    "pending": "Waiting for the user's approval. Check again later with get_email_status.",
+    "pending": "Waiting for the user's approval. Check again later with get_email_status "
+               "(or wait for your callback if you set callback_url).",
     "sent": "The email was sent.",
     "failed": "Sending failed (see error). The user can retry from MailMCP.",
 }
@@ -179,6 +193,18 @@ async def send_email(
     reply_to: Annotated[str | None, Field(description="Optional Reply-To address / recipient reference")] = None,
     in_reply_to: Annotated[str | None, Field(description="Message-ID of the mail you are replying to "
                                                          "(for threading)")] = None,
+    timeout_hours: Annotated[float | None, Field(
+        description="How long the mail may wait for the user's approval before it expires (hours, may be "
+                    "fractional). Default: server setting (usually 72). Ignored if no review is needed.")] = None,
+    callback_url: Annotated[str | None, Field(
+        description="Optional http(s) URL that receives a POST with a JSON status update when the mail's fate "
+                    "is decided (see callback_events). Payload = get_email_status result + 'event' field.")] = None,
+    callback_events: Annotated[list[Literal["sent", "denied", "failed", "expired"]] | None, Field(
+        description="Which outcomes trigger the callback. Default: ['sent', 'denied', 'failed']. Add 'expired' "
+                    "to be notified when the approval timeout passed without a decision.")] = None,
+    callback_secret: Annotated[str | None, Field(
+        description="Optional secret; the callback body is then signed: "
+                    "X-MailMCP-Signature: sha256=<hex HMAC-SHA256(body, secret)>")] = None,
 ) -> str:
     with SessionLocal() as db:
         key = _load_key(db, ctx)
@@ -188,7 +214,8 @@ async def send_email(
                 db, key=key, account=acc, to=to, cc=cc, bcc=bcc, subject=subject, body=body,
                 body_format=body_format, text_alternative=text_alternative,
                 attachments=[a.model_dump() for a in attachments or []],
-                reply_to=reply_to, in_reply_to=in_reply_to,
+                reply_to=reply_to, in_reply_to=in_reply_to, timeout_hours=timeout_hours,
+                callback_url=callback_url, callback_events=callback_events, callback_secret=callback_secret,
             )
         except (service.DraftError, contacts.RecipientError) as e:
             raise ToolError(str(e)) from e

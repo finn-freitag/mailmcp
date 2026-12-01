@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import carddav, config, contacts, mailer, notify, service
+from .. import callbacks, carddav, config, contacts, mailer, notify, service
 from ..db import (
     Account,
     AddressSource,
@@ -252,6 +252,19 @@ async def message_renotify(mid: str, request: Request, db: Session = Depends(req
     m.notify_log = "\n".join(res) or "No notification channel configured!"
     db.commit()
     flash(request, "Notifications sent: " + ("; ".join(res) or "no channel configured"))
+    return back(f"/admin/messages/{mid}")
+
+
+@router.post("/admin/messages/{mid}/callback")
+async def message_callback_retry(mid: str, request: Request, db: Session = Depends(require_admin)):
+    m = _msg(db, mid)
+    if callbacks.schedule(db, m):
+        await callbacks.process_due()
+        db.refresh(m)
+        flash(request, f"Callback: {m.callback_status}" + (f" ({m.callback_last_error})" if m.callback_last_error else ""),
+              "ok" if m.callback_status == "delivered" else "error")
+    else:
+        flash(request, f"The agent did not request a callback for status '{m.status}'.", "error")
     return back(f"/admin/messages/{mid}")
 
 
@@ -627,6 +640,7 @@ def _apply_key_form(k: ApiKey, f) -> None:
     k.force_review = f.get("force_review") == "on"
     k.allow_raw_addresses = f.get("allow_raw_addresses") == "on"
     k.allow_contacts = f.get("allow_contacts") == "on"
+    k.allow_callbacks = f.get("allow_callbacks") == "on"
 
 
 @router.post("/admin/keys/new")
@@ -664,7 +678,8 @@ def key_revoke(kid: int, request: Request, db: Session = Depends(require_admin))
 @router.get("/admin/settings", response_class=HTMLResponse)
 def settings_page(request: Request, db: Session = Depends(require_admin)):
     return render(request, db, "admin/settings.html",
-                  s={k: get_setting(db, k) for k in ("base_url", "review_expiry_hours", "link_mode")},
+                  s={k: get_setting(db, k) for k in ("base_url", "review_expiry_hours", "link_mode",
+                                                     "max_review_expiry_hours", "callback_allow_private")},
                   env_password=bool(config.ADMIN_PASSWORD))
 
 
@@ -678,6 +693,11 @@ async def settings_save(request: Request, db: Session = Depends(require_admin)):
     except ValueError:
         pass
     set_setting(db, "link_mode", "click" if f.get("link_mode") == "click" else "auto")
+    try:
+        set_setting(db, "max_review_expiry_hours", max(0.1, float(f.get("max_review_expiry_hours") or 720)))
+    except ValueError:
+        pass
+    set_setting(db, "callback_allow_private", f.get("callback_allow_private") == "on")
     new_pw = str(f.get("new_password") or "")
     if new_pw and not config.ADMIN_PASSWORD:
         if not check_password(db, str(f.get("current_password") or "")):

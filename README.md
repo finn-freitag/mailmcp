@@ -26,7 +26,8 @@ AI agent ──MCP (API key)──▶ MailMCP ──▶ notification (ntfy / ema
   - vCard import/export (for Google Contacts, Outlook, Apple, Thunderbird exports)
 - **API keys** per agent/client. Each key can be limited to certain accounts, made to always require review, restricted to address-book recipients only, or blocked from the address book. Keys are stored only as hashes.
 - Plain-text or HTML mails, attachments, inline images (`cid:`), Reply-To, threading (`In-Reply-To`).
-- Pending mails expire after a set time (default 72 h).
+- Pending mails expire after a timeout: 72 h by default, or a timeout the agent sets per mail.
+- **Agent callbacks (optional).** An agent can pass a `callback_url` and gets a signed POST when its mail is sent, denied or fails, and optionally when it times out. See [Getting the outcome](#getting-the-outcome).
 - Stored SMTP, IMAP and CardDAV passwords are encrypted at rest.
 
 ## Quick start (Docker Compose)
@@ -92,10 +93,48 @@ claude mcp add --transport http mailmcp https://mailmcp.example.com/mcp --header
 | `list_accounts` | Sender accounts the key may use, and whether they need review |
 | `search_contacts(query, limit)` | Address book search. Returns `contact:<id>` / `email:<id>` references, no addresses |
 | `get_contact(contact_id)` | One contact (addresses hidden) |
-| `send_email(to, subject, body, body_format, account, cc, bcc, attachments, text_alternative, reply_to, in_reply_to)` | Send or submit a mail for review. Recipients are references or plain addresses. Attachments use `{filename, content_base64 \| content_text, content_type?, content_id?}` |
+| `send_email(to, subject, body, body_format, account, cc, bcc, attachments, text_alternative, reply_to, in_reply_to, timeout_hours, callback_url, callback_events, callback_secret)` | Send or submit a mail for review. Recipients are references or plain addresses. Attachments use `{filename, content_base64 \| content_text, content_type?, content_id?}` |
 | `get_email_status(message_id)` | `pending`, `sent`, `denied` (+ the user's note), `failed`, `expired`, `cancelled` |
 | `list_emails(status, limit)` | Recent mails of this key |
 | `cancel_email(message_id)` | Withdraw a pending mail |
+
+### Getting the outcome
+
+An agent can learn what happened to its mail in two ways:
+
+**1. Polling.** Call `get_email_status(message_id)` or `list_emails(status="pending")`. When a mail was denied, the result includes `note_from_user` if you typed a note.
+
+**2. Callback webhook (optional).** Pass these to `send_email`:
+
+| Parameter | |
+|---|---|
+| `callback_url` | `http(s)` URL that receives a `POST` with JSON. Put a token in the URL if the receiver needs one. |
+| `callback_events` | Which outcomes trigger the callback, from `sent`, `denied`, `failed`, `expired`. Default `["sent","denied","failed"]`. Add `"expired"` to be told when the timeout passed without a decision. |
+| `callback_secret` | Optional. The body is then signed: `X-MailMCP-Signature: sha256=<hex HMAC-SHA256(body, secret)>` |
+| `timeout_hours` | How long the mail may wait for approval. Default is the server setting (72 h). Capped at "max timeout" in Settings (720 h). |
+
+Payload (the same fields as `get_email_status`, plus `event`; it never contains real addresses of address-book contacts):
+
+```json
+{
+  "event": "email.denied",
+  "timestamp": "2026-12-01T13:00:00+00:00",
+  "message_id": "4f0c…",
+  "status": "denied",
+  "account": "me@work.example",
+  "to": ["Jürgen Müller (address book, email:3)"], "cc": [], "bcc": [],
+  "subject": "Rent",
+  "attachments": ["invoice.pdf"],
+  "created_at": "…", "decided_at": "…",
+  "note_from_user": "too informal"
+}
+```
+
+Headers: `X-MailMCP-Event`, `X-MailMCP-Message-Id`, `X-MailMCP-Attempt`, and `X-MailMCP-Signature` if a secret was given.
+
+**Delivery and retries:** any 2xx response counts as delivered. Redirects are not followed. On an error or timeout MailMCP retries after 1 min, 5 min, 30 min, 2 h and 6 h, then gives up. HTTP `410 Gone` stops retries immediately. The admin message page shows the callback status and has a "Retry callback" button. If a mail fails and you later retry it successfully, the agent gets another callback for `sent`.
+
+**Restrictions:** callbacks can be disabled per API key. By default, callback URLs that resolve to private, loopback or link-local addresses are rejected. This keeps agents from making MailMCP send requests into your LAN. Allow them in Settings if your automations run locally.
 
 ## Security notes
 

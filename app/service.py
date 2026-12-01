@@ -1,6 +1,7 @@
 """Core workflow: create drafts, approve / deny, send, expire."""
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import logging
@@ -11,10 +12,10 @@ from typing import Any
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from . import config, mailer, notify
+from . import callbacks, config, mailer, notify
 from .contacts import resolve_many
 from .db import Account, ApiKey, Attachment, Message, get_setting, utcnow
-from .security import token
+from .security import encrypt, token
 
 log = logging.getLogger("mailmcp.service")
 
@@ -71,6 +72,10 @@ async def create_message(
     reply_to: str | None = None,
     in_reply_to: str | None = None,
     references: str | None = None,
+    timeout_hours: float | None = None,
+    callback_url: str | None = None,
+    callback_events: list[str] | None = None,
+    callback_secret: str | None = None,
 ) -> tuple[Message, list[str]]:
     if not account.enabled:
         raise DraftError("This account is disabled")
@@ -85,7 +90,31 @@ async def create_message(
     if fmt not in ("text", "html"):
         raise DraftError("body_format must be 'text' or 'html'")
     review = needs_review(account, key)
-    hours = float(get_setting(db, "review_expiry_hours") or 72)
+    if timeout_hours is None:
+        hours = float(get_setting(db, "review_expiry_hours") or 0)
+    else:
+        max_h = float(get_setting(db, "max_review_expiry_hours") or 720)
+        try:
+            hours = float(timeout_hours)
+        except (TypeError, ValueError) as e:
+            raise DraftError("timeout_hours must be a number") from e
+        if not (0 < hours <= max_h):
+            raise DraftError(f"timeout_hours must be greater than 0 and at most {max_h:g}")
+    events: list[str] | None = None
+    if callback_url:
+        if key is not None and not key.allow_callbacks:
+            raise DraftError("This API key may not use callbacks")
+        events = list(dict.fromkeys(callback_events or callbacks.DEFAULT_EVENTS))
+        bad = [e for e in events if e not in callbacks.CALLBACK_EVENTS]
+        if bad:
+            raise DraftError(f"Unknown callback event(s) {bad}; allowed: {list(callbacks.CALLBACK_EVENTS)}")
+        try:
+            await asyncio.to_thread(callbacks.check_url, callback_url,
+                                    bool(get_setting(db, "callback_allow_private")))
+        except callbacks.CallbackURLError as e:
+            raise DraftError(str(e)) from e
+    elif callback_events or callback_secret:
+        raise DraftError("callback_events / callback_secret require callback_url")
     msg = Message(
         account=account,
         api_key=key,
@@ -98,6 +127,9 @@ async def create_message(
         reply_to=reply_to, in_reply_to=in_reply_to, references=references,
         review_token=token(), approve_token=token(), deny_token=token(),
         expires_at=(utcnow() + timedelta(hours=hours)) if review and hours > 0 else None,
+        callback_url=callback_url or None,
+        callback_events=events,
+        callback_secret_enc=encrypt(callback_secret) if callback_url and callback_secret else None,
     )
     msg.attachments = _decode_attachments(attachments)
     db.add(msg)
@@ -131,6 +163,7 @@ async def _do_send(db: Session, msg: Message, via: str) -> Message:
         msg.decided_via = "direct"
         msg.decided_at = utcnow()
     db.commit()
+    callbacks.schedule(db, msg)
     return msg
 
 
@@ -163,6 +196,7 @@ def deny(db: Session, msg: Message, via: str, note: str | None = None) -> tuple[
     db.refresh(msg)
     if res.rowcount == 0:
         return False, f"This email is already {msg.status}."
+    callbacks.schedule(db, msg)
     return True, "Email denied. It will not be sent."
 
 
@@ -177,25 +211,26 @@ def cancel(db: Session, msg: Message) -> bool:
 
 
 def expire_one(db: Session, msg: Message) -> None:
-    db.execute(update(Message).where(Message.id == msg.id, Message.status == "pending")
-               .values(status="expired", decided_at=utcnow(), decided_via="expiry"))
+    res = db.execute(update(Message).where(Message.id == msg.id, Message.status == "pending")
+                     .values(status="expired", decided_at=utcnow(), decided_via="expiry"))
     db.commit()
     db.refresh(msg)
+    if res.rowcount:
+        callbacks.schedule(db, msg)
 
 
 def expire_pending(db: Session) -> int:
-    res = db.execute(
-        update(Message).where(Message.status == "pending", Message.expires_at.is_not(None),
-                              Message.expires_at < utcnow())
-        .values(status="expired", decided_at=utcnow(), decided_via="expiry")
-    )
+    due = db.scalars(select(Message).where(Message.status == "pending", Message.expires_at.is_not(None),
+                                           Message.expires_at < utcnow())).all()
+    for m in due:
+        expire_one(db, m)
     # mails stuck in "sending" (crash during send) -> failed, so they can be retried
     db.execute(
         update(Message).where(Message.status == "sending", Message.decided_at < utcnow() - timedelta(minutes=10))
         .values(status="failed", error="Sending was interrupted (server restart?). You can retry.")
     )
     db.commit()
-    return res.rowcount
+    return len(due)
 
 
 def find_by_token(db: Session, column, value: str) -> Message | None:

@@ -31,7 +31,7 @@
   <td><b>{{ k.name }}</b>{% if k.revoked %} <span class="badge badge-denied">revoked</span>{% endif %}</td>
   <td class="mono">{{ k.key_prefix }}…</td>
   <td class="small">{% if k.account_ids is none %}all{% else %}{% for a in accounts if a.id in k.account_ids %}{{ a.email }}{% if not loop.last %}, {% endif %}{% else %}<span class="muted">none</span>{% endfor %}{% endif %}</td>
-  <td class="small">{{ 'always review · ' if k.force_review }}{{ 'contacts' if k.allow_contacts else 'no contacts' }} · {{ 'any address' if k.allow_raw_addresses else 'address book only' }}</td>
+  <td class="small">{{ 'always review · ' if k.force_review }}{{ 'contacts' if k.allow_contacts else 'no contacts' }} · {{ 'any address' if k.allow_raw_addresses else 'address book only' }}{{ '' if k.allow_callbacks else ' · no callbacks' }}</td>
   <td class="small muted">{{ k.last_used_at|dt or 'never' }}</td>
   <td>{% if not k.revoked %}<details><summary class="small">Edit</summary>
     <form method="post" action="/admin/keys/{{ k.id }}" style="margin-top:8px;min-width:420px">{% include "admin/_keyform.html" %}<button class="btn btn-sm btn-primary">Save</button></form>
