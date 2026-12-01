@@ -63,6 +63,8 @@ def html_body_response(html: str) -> Response:
 
 
 def attachment_response(a: Attachment, download: bool) -> Response:
+    if a.message.content_purged:
+        return Response("Attachment content was not kept.", status_code=410, headers=SECURITY_HEADERS)
     inline_ok = a.content_type.startswith("image/") and a.content_type != "image/svg+xml" \
         or a.content_type == "application/pdf"
     disp = "inline" if (inline_ok and not download) else "attachment"

@@ -12,6 +12,11 @@
   <label>Agent callbacks</label>
   <label class="check"><input type="checkbox" name="callback_allow_private" {{ 'checked' if s.callback_allow_private }}> <span>Allow callback URLs on private / local networks
     <div class="hint">Off = callbacks only to public addresses (protects your LAN from requests triggered by agents). Turn on if your agents/automations run in your local network.</div></span></label>
+  <label style="margin-top:14px">Mail log ("Sent" tab)</label>
+  <label class="check"><input type="checkbox" name="keep_mail_log" {{ 'checked' if s.keep_mail_log }}> <span><b>Keep a log of email contents</b>
+    <div class="hint">Body and attachments of finished mails (sent, denied, expired, withdrawn) stay readable in MailMCP at any time. If off, contents are deleted as soon as a mail is finished; only metadata (status, subject, recipients, file names) is kept.</div></span></label>
+  <div style="margin:6px 0 14px 26px"><label>Delete contents after (days)</label><input type="number" step="1" min="0" name="mail_log_retention_days" value="{{ s.mail_log_retention_days|int }}" style="max-width:160px">
+    <div class="hint">0 = keep forever.</div></div>
   <label style="margin-top:14px">Approve / Deny links</label>
   <label class="check"><input type="radio" name="link_mode" value="auto" {{ 'checked' if s.link_mode != 'click' }}> <span><b>One click</b> – opening the link in a browser approves/denies immediately.
     <div class="hint">Uses a tiny script so mail security scanners that pre-fetch links don't trigger an approval.</div></span></label>

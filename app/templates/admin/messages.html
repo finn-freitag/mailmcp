@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<div class="row"><h1>Messages</h1><span class="spacer"></span>
+<div class="row"><h1>All mails</h1><span class="spacer"></span>
 <form class="row" method="get"><select name="status" onchange="this.form.submit()" style="width:auto">
   <option value="">All</option>
   {% for s in ['pending','sent','denied','failed','expired','cancelled'] %}<option value="{{ s }}" {{ 'selected' if s == status }}>{{ s|capitalize }}</option>{% endfor %}

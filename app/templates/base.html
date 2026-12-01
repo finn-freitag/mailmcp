@@ -13,7 +13,8 @@
   <a class="brand" href="/admin">Mail<span>MCP</span></a>
   <nav>
     <a href="/admin" class="{{ 'active' if nav == 'dashboard' }}">Dashboard{% if pending_count %}<span class="count">{{ pending_count }}</span>{% endif %}</a>
-    <a href="/admin/messages" class="{{ 'active' if nav in ('messages','message') }}">Messages</a>
+    <a href="/admin/sent" class="{{ 'active' if nav == 'sent' }}">Sent</a>
+    <a href="/admin/messages" class="{{ 'active' if nav in ('messages','message') }}">All mails</a>
     <a href="/admin/accounts" class="{{ 'active' if nav in ('accounts','account_edit') }}">Accounts</a>
     <a href="/admin/contacts" class="{{ 'active' if nav in ('contacts','contact_edit','source_edit') }}">Address book</a>
     <a href="/admin/notifications" class="{{ 'active' if nav in ('notifications','channel_edit') }}">Notifications</a>

@@ -46,6 +46,9 @@ async def _background() -> None:
                 n = service.expire_pending(db)
                 if n:
                     log.info("Expired %d pending mail(s)", n)
+                purged = service.purge_sweep(db)
+                if purged:
+                    log.info("Mail log: removed contents of %d finished mail(s)", purged)
                 sources = db.scalars(select(AddressSource).where(AddressSource.enabled.is_(True))).all()
                 due = [s.id for s in sources
                        if s.last_sync_at is None or utcnow() - s.last_sync_at >= timedelta(minutes=s.sync_interval_minutes)]

@@ -9,7 +9,7 @@ import mimetypes
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from . import callbacks, config, mailer, notify
@@ -148,6 +148,46 @@ async def create_message(
     return msg, results
 
 
+FINAL_STATUSES = ("sent", "denied", "expired", "cancelled")
+
+
+def _finalize(db: Session, msg: Message) -> None:
+    """Called after every status transition: agent callback + mail log policy."""
+    callbacks.schedule(db, msg)
+    if msg.status in FINAL_STATUSES and not get_setting(db, "keep_mail_log"):
+        purge_content(db, msg)
+
+
+def purge_content(db: Session, msg: Message) -> None:
+    """Remove body and attachment data; keep metadata (status, subject, recipients, filenames)."""
+    if msg.content_purged:
+        return
+    msg.body_text = None
+    msg.body_html = None
+    for a in msg.attachments:
+        a.data = b""
+    msg.content_purged = True
+    db.commit()
+
+
+def purge_sweep(db: Session) -> int:
+    """Apply the mail log settings to finished mails (log disabled or retention passed)."""
+    base = select(Message).where(Message.status.in_(FINAL_STATUSES), Message.content_purged.is_(False))
+    if not get_setting(db, "keep_mail_log"):
+        q = base
+    else:
+        days = float(get_setting(db, "mail_log_retention_days") or 0)
+        if days <= 0:
+            return 0
+        cutoff = utcnow() - timedelta(days=days)
+        q = base.where(or_(Message.sent_at < cutoff, Message.sent_at.is_(None) & (Message.decided_at < cutoff),
+                           Message.decided_at.is_(None) & (Message.created_at < cutoff)))
+    rows = db.scalars(q.limit(500)).all()
+    for m in rows:
+        purge_content(db, m)
+    return len(rows)
+
+
 async def _do_send(db: Session, msg: Message, via: str) -> Message:
     try:
         mid, warning = await mailer.send_message(msg)
@@ -163,7 +203,7 @@ async def _do_send(db: Session, msg: Message, via: str) -> Message:
         msg.decided_via = "direct"
         msg.decided_at = utcnow()
     db.commit()
-    callbacks.schedule(db, msg)
+    _finalize(db, msg)
     return msg
 
 
@@ -196,7 +236,7 @@ def deny(db: Session, msg: Message, via: str, note: str | None = None) -> tuple[
     db.refresh(msg)
     if res.rowcount == 0:
         return False, f"This email is already {msg.status}."
-    callbacks.schedule(db, msg)
+    _finalize(db, msg)
     return True, "Email denied. It will not be sent."
 
 
@@ -207,6 +247,8 @@ def cancel(db: Session, msg: Message) -> bool:
     )
     db.commit()
     db.refresh(msg)
+    if res.rowcount:
+        _finalize(db, msg)
     return res.rowcount > 0
 
 
@@ -216,7 +258,7 @@ def expire_one(db: Session, msg: Message) -> None:
     db.commit()
     db.refresh(msg)
     if res.rowcount:
-        callbacks.schedule(db, msg)
+        _finalize(db, msg)
 
 
 def expire_pending(db: Session) -> int:

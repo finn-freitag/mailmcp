@@ -26,6 +26,7 @@ AI agent ──MCP (API key)──▶ MailMCP ──▶ notification (ntfy / ema
   - vCard import/export (for Google Contacts, Outlook, Apple, Thunderbird exports)
 - **API keys** per agent/client. Each key can be limited to certain accounts, made to always require review, restricted to address-book recipients only, or blocked from the address book. Keys are stored only as hashes.
 - Plain-text or HTML mails, attachments, inline images (`cid:`), Reply-To, threading (`In-Reply-To`).
+- **Mail log / "Sent" tab.** All sent mails can be read at any time, like a Sent folder, with search and an account filter. Denied and expired mails stay readable under "All mails". Optional retention period. The log can be turned off: then body and attachments are deleted as soon as a mail is finished, and only metadata is kept.
 - Pending mails expire after a timeout: 72 h by default, or a timeout the agent sets per mail.
 - **Agent callbacks (optional).** An agent can pass a `callback_url` and gets a signed POST when its mail is sent, denied or fails, and optionally when it times out. See [Getting the outcome](#getting-the-outcome).
 - Stored SMTP, IMAP and CardDAV passwords are encrypted at rest.

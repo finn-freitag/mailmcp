@@ -187,6 +187,8 @@ class Message(Base):
     callback_next_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True, index=True)
     callback_last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     callback_delivered_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # mail log: body + attachment data removed (log disabled / retention passed)
+    content_purged: Mapped[bool] = mapped_column(Boolean, default=False)
 
     account: Mapped[Account] = relationship()
     api_key: Mapped[ApiKey | None] = relationship()
@@ -288,6 +290,10 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "max_review_expiry_hours": 720,
     # allow agent callbacks to private / loopback / link-local addresses (e.g. LAN automation)
     "callback_allow_private": False,
+    # mail log ("Sent" tab): keep contents of finished mails
+    "keep_mail_log": True,
+    # delete contents of finished mails after N days (0 = keep forever)
+    "mail_log_retention_days": 0,
 }
 
 

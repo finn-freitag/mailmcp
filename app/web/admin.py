@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
-from sqlalchemy import func, select
+from sqlalchemy import String, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import callbacks, carddav, config, contacts, mailer, notify, service
@@ -187,6 +187,26 @@ def messages(request: Request, status: str = "", page: int = 1, db: Session = De
     per = 50
     rows = db.scalars(q.order_by(Message.created_at.desc()).offset((page - 1) * per).limit(per + 1)).all()
     return render(request, db, "admin/messages.html", rows=rows[:per], status=status, page=page, more=len(rows) > per)
+
+
+@router.get("/admin/sent", response_class=HTMLResponse)
+def sent(request: Request, q: str = "", account: int = 0, page: int = 1, db: Session = Depends(require_admin)):
+    query = select(Message).where(Message.status == "sent")
+    if account:
+        query = query.where(Message.account_id == account)
+    if q.strip():
+        like = f"%{q.strip().lower()}%"
+        query = query.where(or_(func.lower(Message.subject).like(like), func.lower(Message.body_text).like(like),
+                                func.lower(Message.body_html).like(like),
+                                func.lower(func.cast(Message.to_json, String)).like(like),
+                                func.lower(func.cast(Message.cc_json, String)).like(like),
+                                func.lower(func.cast(Message.bcc_json, String)).like(like)))
+    per = 50
+    rows = db.scalars(query.order_by(Message.sent_at.desc()).offset((page - 1) * per).limit(per + 1)).all()
+    accounts_ = db.scalars(select(Account).order_by(Account.name)).all()
+    return render(request, db, "admin/sent.html", rows=rows[:per], q=q, account=account, page=page,
+                  more=len(rows) > per, accounts=accounts_, keep_log=get_setting(db, "keep_mail_log"),
+                  retention=get_setting(db, "mail_log_retention_days"))
 
 
 def _msg(db: Session, mid: str) -> Message:
@@ -679,7 +699,8 @@ def key_revoke(kid: int, request: Request, db: Session = Depends(require_admin))
 def settings_page(request: Request, db: Session = Depends(require_admin)):
     return render(request, db, "admin/settings.html",
                   s={k: get_setting(db, k) for k in ("base_url", "review_expiry_hours", "link_mode",
-                                                     "max_review_expiry_hours", "callback_allow_private")},
+                                                     "max_review_expiry_hours", "callback_allow_private",
+                                                     "keep_mail_log", "mail_log_retention_days")},
                   env_password=bool(config.ADMIN_PASSWORD))
 
 
@@ -698,6 +719,14 @@ async def settings_save(request: Request, db: Session = Depends(require_admin)):
     except ValueError:
         pass
     set_setting(db, "callback_allow_private", f.get("callback_allow_private") == "on")
+    keep = f.get("keep_mail_log") == "on"
+    if not keep and get_setting(db, "keep_mail_log"):
+        flash(request, "Mail log disabled: contents of finished mails are being removed.", "warn")
+    set_setting(db, "keep_mail_log", keep)
+    try:
+        set_setting(db, "mail_log_retention_days", max(0.0, float(f.get("mail_log_retention_days") or 0)))
+    except ValueError:
+        pass
     new_pw = str(f.get("new_password") or "")
     if new_pw and not config.ADMIN_PASSWORD:
         if not check_password(db, str(f.get("current_password") or "")):
@@ -713,6 +742,7 @@ async def settings_save(request: Request, db: Session = Depends(require_admin)):
         request.session.update(pwv=_pw_version(db))
         flash(request, "Password changed.")
     db.commit()
+    service.purge_sweep(db)
     flash(request, "Settings saved.")
     return back("/admin/settings")
 

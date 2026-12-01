@@ -139,7 +139,7 @@ def test_full_flow(env):
     assert c.post("/admin/settings", data={}, headers={"Origin": "https://evil.example"}).status_code == 403
     assert c.post("/admin/settings", data={}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
     # behind a reverse proxy the Host header may differ from the public origin - must still work
-    r = c.post("/admin/settings", data={"base_url": base, "review_expiry_hours": "72"},
+    r = c.post("/admin/settings", data={"base_url": base, "review_expiry_hours": "72", "keep_mail_log": "on"},
                headers={"Origin": "https://mailmcp.public.example", "Sec-Fetch-Site": "same-origin"})
     assert r.status_code == 303
 
@@ -310,7 +310,7 @@ def test_callbacks_and_timeout(env):
     assert send(callback_secret="x")["result"]["isError"]
 
     c.post("/admin/settings", data={"base_url": base, "review_expiry_hours": "72", "link_mode": "auto",
-                                    "max_review_expiry_hours": "720", "callback_allow_private": "on"})
+                                    "max_review_expiry_hours": "720", "callback_allow_private": "on", "keep_mail_log": "on"})
 
     # --- approve -> 'email.sent' callback, signed
     res = tool_json(send(callback_url=env["cb_url"] + "/hook?t=abc", callback_secret="s3cret", timeout_hours=2))
@@ -377,3 +377,55 @@ def test_callbacks_and_timeout(env):
     r = mcp_call(base, key3, "send_email", {"account": "Work", "to": ["contact:1"], "subject": "x", "body": "x",
                                             "callback_url": env["cb_url"]})
     assert r["result"]["isError"] and "callbacks" in r["result"]["content"][0]["text"]
+
+
+def test_mail_log(env):
+    base, key, c = env["base"], env["key"], env["client"]
+    settings = {"base_url": base, "review_expiry_hours": "72", "link_mode": "auto",
+                "max_review_expiry_hours": "720", "callback_allow_private": "on"}
+
+    # Sent tab lists sent mails, searchable by subject / body / recipient
+    page = c.get("/admin/sent").text
+    assert "Rent" in page and "Direct" in page
+    assert "Rent" in c.get("/admin/sent", params={"q": "jürgen"}).text  # recipient name, body text
+    assert "Rent" not in c.get("/admin/sent", params={"q": "nothing-matches-this"}).text
+    assert "Direct" in c.get("/admin/sent", params={"account": 2}).text
+    assert "Rent" not in c.get("/admin/sent", params={"account": 2}).text
+
+    # an expired mail is still fully readable (log on by default)
+    res = tool_json(mcp_call(base, key, "send_email", {"account": "Work", "to": ["contact:1"], "subject": "Old",
+                                                       "body": "keep me readable", "timeout_hours": 0.0003,
+                                                       "attachments": [{"filename": "a.txt", "content_text": "hi"}]}))
+    time.sleep(1.3)
+    assert tool_json(mcp_call(base, key, "get_email_status", {"message_id": res["message_id"]}))["status"] == "expired"
+    detail = c.get(f"/admin/messages/{res['message_id']}").text
+    assert "keep me readable" in detail
+    review = env["ntfy_posts"][-1]["click"]
+    assert "keep me readable" in httpx.get(review).text
+
+    # disable the log -> finished mails lose content, metadata stays; pending ones are untouched
+    pend = tool_json(mcp_call(base, key, "send_email", {"account": "Work", "to": ["contact:1"], "subject": "Pend",
+                                                        "body": "still pending"}))
+    c.post("/admin/settings", data=settings)  # keep_mail_log unchecked
+    detail = c.get(f"/admin/messages/{res['message_id']}").text
+    assert "keep me readable" not in detail and "was not kept" in detail and "a.txt" in detail
+    att_id = re.search(r"/att/(\d+)", httpx.get(review).text)
+    assert att_id is None  # no download links any more
+    assert "still pending" in c.get(f"/admin/messages/{pend['message_id']}").text
+    st = tool_json(mcp_call(base, key, "get_email_status", {"message_id": res["message_id"]}))
+    assert st["subject"] == "Old" and st["attachments"] == ["a.txt"]
+    assert "not kept" in c.get("/admin/sent").text or "disabled" in c.get("/admin/sent").text
+
+    # deny while log is disabled -> purged immediately
+    httpx.post(env["ntfy_posts"][-1]["actions"][1]["url"])
+    assert "still pending" not in c.get(f"/admin/messages/{pend['message_id']}").text
+
+    # re-enable with short retention -> purged by the sweep after it passed
+    c.post("/admin/settings", data={**settings, "keep_mail_log": "on", "mail_log_retention_days": "0.00001"})
+    fresh = tool_json(mcp_call(base, key, "send_email", {"account": "me@home.example", "to": ["contact:2"],
+                                                         "subject": "Fresh", "body": "fresh body"}))
+    assert "fresh body" in c.get(f"/admin/messages/{fresh['message_id']}").text
+    time.sleep(1.2)
+    c.post("/admin/settings", data={**settings, "keep_mail_log": "on", "mail_log_retention_days": "0.00001"})
+    assert "fresh body" not in c.get(f"/admin/messages/{fresh['message_id']}").text
+    c.post("/admin/settings", data={**settings, "keep_mail_log": "on", "mail_log_retention_days": "0"})

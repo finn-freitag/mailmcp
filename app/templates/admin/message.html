@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<p class="small"><a href="/admin/messages">← Messages</a></p>
+<p class="small"><a href="javascript:history.back()">← Back</a></p>
 <div class="card">
   {% include "_mail.html" %}
   {% set action_base = base %}

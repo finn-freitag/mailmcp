@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row"><h1>Sent</h1><span class="spacer"></span>
+<form class="row" method="get">
+  <input type="text" name="q" value="{{ q }}" placeholder="Search subject, recipient, text…" style="width:260px">
+  {% if accounts|length > 1 %}<select name="account" style="width:auto" onchange="this.form.submit()"><option value="0">All accounts</option>
+    {% for a in accounts %}<option value="{{ a.id }}" {{ 'selected' if a.id == account }}>{{ a.name }}</option>{% endfor %}</select>{% endif %}
+  <button class="btn">Search</button>{% if q or account %}<a href="/admin/sent">Clear</a>{% endif %}
+</form></div>
+{% if not keep_log %}<div class="flash warn">The mail log is disabled in <a href="/admin/settings">Settings</a> – only metadata of sent mails is kept, not their content.</div>
+{% elif retention %}<p class="muted small" style="margin-top:-8px">Contents are kept for {{ retention|int }} days.</p>{% endif %}
+<div class="card" style="padding:6px 8px">
+<table>
+{% for m in rows %}
+<tr class="click" onclick="location='/admin/messages/{{ m.id }}'">
+  <td style="width:28%"><b>{% for r in m.to_json[:2] %}{{ r.name or r.email }}{% if not loop.last %}, {% endif %}{% endfor %}{% if m.all_recipients|length > 2 %} +{{ m.all_recipients|length - 2 }}{% endif %}</b>
+    {% if accounts|length > 1 %}<div class="muted small">from {{ m.account.email }}</div>{% endif %}</td>
+  <td><a href="/admin/messages/{{ m.id }}" style="color:var(--text)"><b>{{ m.subject or '(no subject)' }}</b></a>
+    <span class="muted"> – {% if m.content_purged %}<i>content not kept</i>{% else %}{{ text_of(m)|replace('\n', ' ')|truncate(110) }}{% endif %}</span></td>
+  <td class="small muted" style="white-space:nowrap;text-align:right">{% if m.visible_attachments %}📎{{ m.visible_attachments|length }} {% endif %}{{ m.sent_at|dt }}
+    {% if m.api_key %}<div>{{ m.api_key.name }}</div>{% endif %}</td>
+</tr>
+{% else %}<tr><td class="empty">No sent mails{{ ' found' if q or account }}.</td></tr>{% endfor %}
+</table>
+</div>
+<div class="row">{% if page > 1 %}<a class="btn btn-sm" href="?q={{ q|urlencode }}&account={{ account }}&page={{ page - 1 }}">← Newer</a>{% endif %}
+<span class="spacer"></span>{% if more %}<a class="btn btn-sm" href="?q={{ q|urlencode }}&account={{ account }}&page={{ page + 1 }}">Older →</a>{% endif %}</div>
+{% endblock %}

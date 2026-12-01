@@ -14,7 +14,9 @@
   <dt>Subject</dt><dd><b>{{ msg.subject or '(no subject)' }}</b></dd>
 </dl>
 <div style="margin-top:16px">
-{% if msg.body_html %}
+{% if msg.content_purged %}
+  <div class="flash warn">The content of this email was not kept (mail log disabled or retention period passed). Only the metadata is stored.</div>
+{% elif msg.body_html %}
   <div class="tabs"><button type="button" class="on" data-t="html">HTML</button><button type="button" data-t="text">Plain text</button></div>
   <iframe class="mail-frame" data-p="html" src="{{ base }}/body" sandbox="allow-same-origin" referrerpolicy="no-referrer"
           onload="try{this.style.height=Math.max(380,this.contentDocument.documentElement.scrollHeight+30)+'px'}catch(e){}"></iframe>
@@ -34,13 +36,14 @@
 <div class="atts">
 {% for a in atts %}
   <div class="att">
+    {% if msg.content_purged %}<div class="fn">{{ a.filename }}</div><div class="muted small">{{ a.content_type }} · {{ a.size|size }} · not kept</div>{% else %}
     {% if a.content_type.startswith('image/') and a.content_type != 'image/svg+xml' %}<a href="{{ base }}/att/{{ a.id }}" target="_blank" rel="noreferrer"><img src="{{ base }}/att/{{ a.id }}" alt=""></a>{% endif %}
     <div class="fn">{{ a.filename }}</div>
     <div class="muted small">{{ a.content_type }} · {{ a.size|size }}</div>
     <div class="row small" style="margin-top:6px;gap:10px">
       {% if a.content_type.startswith('image/') or a.content_type == 'application/pdf' %}<a href="{{ base }}/att/{{ a.id }}" target="_blank" rel="noreferrer">Open</a>{% endif %}
       <a href="{{ base }}/att/{{ a.id }}?download=1">Download</a>
-    </div>
+    </div>{% endif %}
   </div>
 {% endfor %}
 </div>
